@@ -68,6 +68,11 @@ def test_a_scan_collects_through_the_exact_discs(exact_setup, tiny_setup):
 def test_the_exact_discs_refuse_solprops_statistics(exact_setup):
     with pytest.raises(ConfigError, match="exact_windows needs reduction='host'"):
         build_bridge(exact_setup, ZSAVE, H, backend=TEST_BACKEND, reduction="solprop")
+    # Asking for the host outright is the same as leaving it to "auto".
+    with build_bridge(
+        exact_setup, ZSAVE, H, backend=TEST_BACKEND, reduction="host"
+    ) as bridge:
+        assert bridge.reduction == "host" and bridge.exact is not None
 
 
 def test_the_memory_budget_counts_the_exact_windows(exact_setup, tiny_setup):
