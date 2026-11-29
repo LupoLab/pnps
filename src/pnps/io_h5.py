@@ -375,16 +375,27 @@ def scan_grid_metadata(
     meta.update(engine)
     if cfg.input_pulse is not None:
         meta.update(_input_pulse_metadata(cfg.input_pulse, tg, e_in))
+    # The window records describe what was collected. Exact windows are hard discs
+    # on the nonlinear field whatever rendering was configured, which is kept as
+    # window_def*_configured_*.
+    exact = setup.cfg.exact_windows
+    meta["exact_windows"] = int(exact)
+    meta["window_field"] = "nonlinear" if exact else "total"
     for j, w in enumerate(setup.windows):
         suffix = "" if j == 0 else f"_{j + 1}"
+        configured = (w.apod, float(w.apod_param or 0.0), w.weighting)
+        collected = ("hard", 0.0, "quadrature") if exact else configured
         meta[f"window_def{suffix}_type"] = "PhysicalMaskWindow"
         meta[f"window_def{suffix}_holex"] = w.holex
         meta[f"window_def{suffix}_holey"] = w.holey
         meta[f"window_def{suffix}_holediam"] = w.holediam
         meta[f"window_def{suffix}_zmask"] = w.zmask
-        meta[f"window_def{suffix}_apod"] = w.apod
-        meta[f"window_def{suffix}_apod_param"] = float(w.apod_param or 0.0)
-        meta[f"window_def{suffix}_weighting"] = w.weighting
+        meta[f"window_def{suffix}_apod"] = collected[0]
+        meta[f"window_def{suffix}_apod_param"] = collected[1]
+        meta[f"window_def{suffix}_weighting"] = collected[2]
+        meta[f"window_def{suffix}_configured_apod"] = configured[0]
+        meta[f"window_def{suffix}_configured_apod_param"] = configured[1]
+        meta[f"window_def{suffix}_configured_weighting"] = configured[2]
         meta[f"window_def{suffix}_achromatic_wavelength"] = float(
             w.achromatic_wavelength or 0.0
         )

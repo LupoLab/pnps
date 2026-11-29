@@ -172,6 +172,34 @@ def test_grid_metadata_flags_a_synthetic_input():
     assert meta["delivered_energy"] > 0.0
 
 
+def test_grid_metadata_records_the_windows_as_configured_without_exact_windows():
+    setup = build_setup(tiny_config())
+    meta = scan_grid_metadata(setup, np.array([0.0, 1e-6]), 0.5e-6, {})
+    assert meta["exact_windows"] == 0
+    assert meta["window_field"] == "total"
+    for suffix in ("", "_2"):
+        for key in ("apod", "apod_param", "weighting"):
+            collected = meta[f"window_def{suffix}_{key}"]
+            assert collected == meta[f"window_def{suffix}_configured_{key}"]
+    assert meta["window_def_apod"] == "rcos"
+
+
+def test_grid_metadata_records_exact_windows_as_hard_discs_on_the_nonlinear_field():
+    # croak rebuilds the collection aperture from window_def*: with exact windows
+    # that is the hard disc, whatever rendering the WindowSpec names.
+    setup = build_setup(tiny_config(exact_windows=True))
+    meta = scan_grid_metadata(setup, np.array([0.0, 1e-6]), 0.5e-6, {})
+    assert meta["exact_windows"] == 1
+    assert meta["window_field"] == "nonlinear"
+    for suffix, window in zip(("", "_2"), setup.windows, strict=True):
+        assert meta[f"window_def{suffix}_apod"] == "hard"
+        assert meta[f"window_def{suffix}_apod_param"] == 0.0
+        assert meta[f"window_def{suffix}_weighting"] == "quadrature"
+        assert meta[f"window_def{suffix}_configured_apod"] == window.apod
+        assert meta[f"window_def{suffix}_configured_apod_param"] == window.apod_param
+        assert meta[f"window_def{suffix}_configured_weighting"] == window.weighting
+
+
 def test_grid_metadata_records_injected_pulse_provenance(tmp_path):
     """The file must say which field it measured and how it reached the grid."""
     source = analytic_source(tau_fwhm=2e-15, t_offset=13e-15)
