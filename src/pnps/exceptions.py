@@ -31,6 +31,7 @@ __all__ = [
     "ScanError",
     "ThreadBindingWarning",
     "UnsupportedError",
+    "WindowOverlapWarning",
 ]
 
 
@@ -98,4 +99,13 @@ class ThreadBindingWarning(PnpsWarning):
     This package restores the thread's CPUs and emits this warning; leave
     ``OMP_PROC_BIND`` and ``OMP_PLACES`` unset to avoid both (see the manual's
     clusters page).
+    """
+
+
+class WindowOverlapWarning(PnpsWarning):
+    """An exact collection window overlaps the far field of an input hole.
+
+    With ``Config.exact_windows`` a window collects only the nonlinear part of the
+    field, so the transmitted input light a detector behind that window would also
+    see is left out of its spectra.
     """

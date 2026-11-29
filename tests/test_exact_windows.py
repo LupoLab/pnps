@@ -21,11 +21,13 @@ from pnps.exact_windows import (
     nyquist_reach,
     wrap_share,
 )
+from pnps.exceptions import WindowOverlapWarning
 from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
 from pnps.grids import space_grid
+from pnps.setup import build_setup
 from pnps.simulate import visit_nonlinear
-from tests.helpers import TEST_BACKEND
+from tests.helpers import D_HOLE, TEST_BACKEND, tiny_config
 
 N_GLASS = 1.5
 ZMASK = 0.1
@@ -308,3 +310,16 @@ def test_a_disc_reaching_the_nyquist_limit_is_named(grid):
     # Frozen at the first frequency, the achromatic window never grows.
     frozen = replace(window, achromatic_wavelength=2 * np.pi * c / omega[0])
     assert nyquist_reach(grid, omega, (frozen,)) is None
+
+
+def test_an_exact_window_over_an_input_hole_warns():
+    # The TG arm through the hole at (+d, +d) reaches a window at zmask = 2 f_foc at
+    # (2d, 2d), a disc of twice the hole's diameter: a window there overlaps it.
+    over_arm = WindowSpec(holex=2 * D_HOLE, holey=2 * D_HOLE, holediam=1e-3, zmask=0.2)
+    clear = WindowSpec(holex=-2 * D_HOLE, holey=-2 * D_HOLE, holediam=1e-3, zmask=0.2)
+    with pytest.warns(WindowOverlapWarning, match="window 2 overlaps an input hole"):
+        build_setup(tiny_config(exact_windows=True, windows=(clear, over_arm)))
+    # The signal corner clears every arm, and without exact windows the arm's light
+    # is collected, so neither warns (warnings are errors in this suite).
+    build_setup(tiny_config(exact_windows=True, windows=(clear,)))
+    build_setup(tiny_config(windows=(clear, over_arm)))

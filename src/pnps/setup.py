@@ -12,6 +12,8 @@ delay points through it.
 """
 
 import logging
+import math
+import warnings
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -25,14 +27,20 @@ from pnps.beams import (
     rcos_edge_default,
     tanh_apod_default,
 )
-from pnps.exceptions import ConfigError
+from pnps.exceptions import ConfigError, WindowOverlapWarning
 from pnps.extraction import WindowSpec
 from pnps.form_input import (
     InputFormer,
     beamlet_diagnostics,
     build_input_former,
 )
-from pnps.geometry import Geometry, SignalRegion, check_geometry, signal_region
+from pnps.geometry import (
+    Geometry,
+    SignalRegion,
+    check_geometry,
+    input_layout,
+    signal_region,
+)
 from pnps.grids import SpaceGrid, TimeGrid, space_grid, time_grid
 from pnps.input_pulse import InputPulse, injected_spectrum
 from pnps.kernels import size_thread_pool
@@ -388,6 +396,8 @@ def build_setup(cfg: Config) -> Setup:
     _warn_lap_budget_in_band(cfg, tgrid, rates.gamma_lap)
     n2, n2_extrapolated = silica_n2(cfg.lam0)
     windows = tuple(_resolve_window(w, tgrid, sgrid) for w in cfg.windows)
+    if cfg.exact_windows:
+        _warn_windows_on_input_holes(cfg)
     e_omega = (
         gaussian_pulse_spectrum(tgrid, cfg.tau_fwhm, gdd=cfg.gdd, tod=cfg.tod)
         if cfg.input_pulse is None
@@ -450,6 +460,40 @@ def build_setup(cfg: Config) -> Setup:
             cfg.geometry, tgrid.omega, cfg.beam.f_foc, cfg.mask_diam, cfg.mask_spacing
         ),
     )
+
+
+def _warn_windows_on_input_holes(cfg: Config) -> None:
+    """Warn for each exact window that overlaps the far field of an input hole.
+
+    An input hole at mask-plane position ``h`` before the focusing lens sends its arm
+    along the angle ``h / f_foc``, which a window at distance ``zmask`` sees at
+    ``h * zmask / f_foc``, a disc of diameter ``mask_diam * zmask / f_foc``. Exact
+    windows collect only the nonlinear part of the field, so where a window covers an
+    arm the transmitted input light a detector would see is left out.
+
+    Parameters
+    ----------
+    cfg : Config
+        The configuration, with ``exact_windows`` set.
+    """
+    layout = input_layout(cfg.geometry, cfg.mask_diam, cfg.mask_spacing)
+    arms = layout.holes[layout.weights > 0.0]
+    for j, w in enumerate(cfg.windows):
+        scale = w.zmask / cfg.beam.f_foc
+        gaps = [
+            math.hypot(w.holex - hx * scale, w.holey - hy * scale)
+            - (w.holediam + cfg.mask_diam * scale) / 2
+            for hx, hy in arms
+        ]
+        if min(gaps) < 0.0:
+            warnings.warn(
+                f"window {j + 1} overlaps an input hole's far field by "
+                f"{-min(gaps) * 1e3:.3g} mm; with exact_windows it collects only the "
+                "nonlinear field, so the transmitted input light a detector there "
+                "would see is left out of its spectra",
+                WindowOverlapWarning,
+                stacklevel=3,
+            )
 
 
 def _warn_lap_budget_in_band(
