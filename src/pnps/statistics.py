@@ -122,24 +122,34 @@ _CUSTOM_CHANNEL = 4
 _SOLPROP_PROFILES = ("hard", "tanh", "rcos", "supergauss")
 
 
-def statistics_refusal(windows: Sequence[WindowSpec]) -> str | None:
+def statistics_refusal(
+    windows: Sequence[WindowSpec], *, exact: bool = False
+) -> str | None:
     """Return why the windows cannot be solprop apertures, or None if they can.
 
     solprop's :class:`~solprop.stats.ApertureSet` shares one profile and one weighting
     across the set and has the four radial profiles; this package's pixel-area
     rendering (``"area"``) is an input-hole rendering with no aperture equivalent.
     The edge-width limits are solprop's own and are checked when the set is built.
+    As exact hard discs every window is a physical hole whatever its rendering, so
+    only an achromatic window is refused.
 
     Parameters
     ----------
     windows : sequence of WindowSpec
         The collection windows, with resolved edge parameters.
+    exact : bool, optional
+        Ask for the windows as exact hard discs (``Config.exact_windows``).
 
     Returns
     -------
     str or None
         The reason, or None.
     """
+    if any(w.achromatic_wavelength is not None for w in windows):
+        return "solprop's apertures are physical mask holes; the windows are achromatic"
+    if exact:
+        return None
     profiles = {w.apod for w in windows}
     weightings = {w.weighting for w in windows}
     if len(profiles) != 1 or len(weightings) != 1:
@@ -155,13 +165,14 @@ def statistics_refusal(windows: Sequence[WindowSpec]) -> str | None:
         )
     if any(w.apod_param is None for w in windows):
         return "the windows' edge parameters must be resolved first"
-    if any(w.achromatic_wavelength is not None for w in windows):
-        return "solprop's apertures are physical mask holes; the windows are achromatic"
     return None
 
 
 def aperture_set(
-    windows: Sequence[WindowSpec], signal: tuple[float, float] | None = None
+    windows: Sequence[WindowSpec],
+    signal: tuple[float, float] | None = None,
+    *,
+    exact: bool = False,
 ) -> ApertureSet:
     """Return the windows as a solprop aperture set.
 
@@ -169,6 +180,13 @@ def aperture_set(
     diameters are the nominal ones under both weightings: solprop applies the
     quadrature correction of :func:`pnps.beams.quadrature_holediam` itself (its
     equation (6), with the same second moments).
+
+    With `exact`, each window is its hard disc integrated exactly (solprop's
+    ``exact`` profile, SEP 53) over the nonlinear part of the field, the state less
+    the input carried by the linear flow, as :class:`pnps.exact_windows.ExactWindows`
+    integrates it on the host. The rendering (``apod``, ``weighting``) then plays no
+    part. The whole set reduces that part, so the SD signal half-plane does too: no
+    linear light reaches it behind compact input holes, so there it is the field.
 
     Parameters
     ----------
@@ -178,6 +196,9 @@ def aperture_set(
         The SD signal region as a mask-plane edge and its distance, m
         (:func:`pnps.geometry.signal_half_plane`), appended as a hard
         ``half_plane_x_ge`` row; None for none.
+    exact : bool, optional
+        The windows as exact hard discs on the nonlinear field
+        (``Config.exact_windows``).
 
     Returns
     -------
@@ -191,11 +212,15 @@ def aperture_set(
         If the windows cannot be expressed (:func:`statistics_refusal`), or solprop
         refuses the set (an edge too wide for its hole, say), naming the reason.
     """
-    reason = statistics_refusal(windows)
+    reason = statistics_refusal(windows, exact=exact)
     if reason is not None:
         raise ReductionError(f"{reason}; use Config.reduction = 'host'")
-    profile = windows[0].apod
-    edges = [0.0 if profile == "hard" else float(w.apod_param or 0.0) for w in windows]
+    profile = "exact" if exact else windows[0].apod
+    edgeless = profile in ("hard", "exact")
+    edges = [0.0 if edgeless else float(w.apod_param or 0.0) for w in windows]
+    # An exact disc is the hard hole itself, collected under amplitude weighting.
+    weighting = "amplitude" if exact else windows[0].weighting
+    field = "nonlinear" if exact else "total"
     rows = {
         "centres": [[-w.holex, -w.holey] for w in windows],
         "diameters": [w.holediam for w in windows],
@@ -205,9 +230,10 @@ def aperture_set(
     try:
         if signal is None:
             return ApertureSet(
-                edges=None if profile == "hard" else edges,
+                edges=None if edgeless else edges,
                 profile=profile,  # type: ignore[arg-type]  # checked by statistics_refusal
-                weighting=windows[0].weighting,
+                weighting=weighting,
+                field=field,
                 **rows,
             )
         edge, distance = signal
@@ -215,11 +241,12 @@ def aperture_set(
             centres=[*rows["centres"], [edge, 0.0]],
             diameters=[*rows["diameters"], 0.0],
             distances=[*rows["distances"], distance],
-            edges=[*edges, 0.0],
+            edges=None if edgeless else [*edges, 0.0],
             shapes=(*("circle" for _ in windows), "half_plane_x_ge"),
             profiles=(*(profile for _ in windows), "hard"),  # type: ignore[arg-type]
-            weighting=windows[0].weighting,
+            weighting=weighting,
             labels=(*rows["labels"], "signal"),
+            field=field,
         )
     except SolpropError as error:  # a refused set (ProcessingError since solprop 0.3)
         raise ReductionError(
@@ -269,6 +296,8 @@ def statistics_spec(
     windows: Sequence[WindowSpec],
     kx: Float[np.ndarray, " n_x"],
     signal: tuple[float, float] | None = None,
+    *,
+    exact: bool = False,
 ) -> StatsSpec:
     """Return the statistics a field-free delay point asks solprop for.
 
@@ -281,6 +310,9 @@ def statistics_spec(
     signal : tuple of float or None, optional
         The SD signal half-plane (:func:`pnps.geometry.signal_half_plane`), or None
         for the TG quadrant.
+    exact : bool, optional
+        The windows as exact hard discs on the nonlinear field
+        (:func:`aperture_set`).
 
     Returns
     -------
@@ -301,7 +333,7 @@ def statistics_spec(
     )
     return StatsSpec(
         names=STATISTICS,
-        apertures=aperture_set(windows, signal),
+        apertures=aperture_set(windows, signal, exact=exact),
         spectral_regions=regions,
     )
 
@@ -310,6 +342,8 @@ def statistics_unavailable(
     windows: Sequence[WindowSpec],
     kx: Float[np.ndarray, " n_x"],
     signal: tuple[float, float] | None = None,
+    *,
+    exact: bool = False,
 ) -> str | None:
     """Return why solprop should not reduce these windows, or None if it should.
 
@@ -328,19 +362,22 @@ def statistics_unavailable(
         The stored momentum axis, rad/m.
     signal : tuple of float or None, optional
         The SD signal half-plane, or None for the TG quadrant.
+    exact : bool, optional
+        The windows as exact hard discs on the nonlinear field
+        (:func:`aperture_set`).
 
     Returns
     -------
     str or None
         The reason, or None when solprop's statistics are to be used.
     """
-    reason = statistics_refusal(windows)
+    reason = statistics_refusal(windows, exact=exact)
     if reason is not None:
         return reason
     with warnings.catch_warnings():
         warnings.simplefilter("error", SolpropWarning)
         try:
-            statistics_spec(windows, kx, signal)
+            statistics_spec(windows, kx, signal, exact=exact)
         except (ReductionError, SolpropWarning) as error:
             return str(error)
     return None

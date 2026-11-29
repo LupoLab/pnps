@@ -71,7 +71,7 @@ from solprop.translate.problem import PropagationProblem
 from solprop.translate.routes import transverse_of
 
 from pnps.absorber import band_edges
-from pnps.exact_windows import ExactWindows
+from pnps.exact_windows import ExactWindows, nyquist_reach
 from pnps.exceptions import ConfigError, EngineError, GridRuleError
 from pnps.geometry import signal_half_plane
 from pnps.kernels import size_thread_pool
@@ -219,11 +219,13 @@ class Bridge:
         A digest of the configuration, which with a delay names an input in
         solprop's record in place of a SHA-256 of its bytes.
     exact : ExactWindows or None
-        With ``Config.exact_windows``, the windows' exact hard-disc masks, which
-        replace the rendered windows' spectra on the band; None otherwise.
+        With ``Config.exact_windows`` and the host reduction, the windows' exact
+        hard-disc masks, which replace the rendered windows' spectra on the band;
+        None otherwise (through solprop the exact discs are its apertures).
     tables : OperatorTables or None
-        With ``Config.exact_windows``, the configured operator, which carries the
-        input to each plane for the subtraction; None otherwise.
+        With ``Config.exact_windows`` and the host reduction, the configured
+        operator, which carries the input to each plane for the subtraction; None
+        otherwise.
     """
 
     setup: Setup
@@ -748,7 +750,8 @@ def _resolve_reduction(choice: str, setup: Setup) -> Reduction:
     choice : str
         ``"auto"``, ``"host"`` or ``"solprop"``.
     setup : Setup
-        The configuration whose windows ``"auto"`` asks solprop about.
+        The configuration whose windows ``"auto"`` asks solprop about, as exact
+        hard discs on the nonlinear field with ``Config.exact_windows``.
 
     Returns
     -------
@@ -760,20 +763,15 @@ def _resolve_reduction(choice: str, setup: Setup) -> Reduction:
     ConfigError
         For an unknown choice.
     """
-    if setup.cfg.exact_windows:
-        if choice == "solprop":
-            raise ConfigError(
-                "exact_windows needs reduction='host' (or 'auto'): the exact hard "
-                "discs integrate the nonlinear part of each plane on the host"
-            )
-        if choice == "auto":
-            return "host"
     match choice:
         case "host" | "solprop":
             return choice
         case "auto":
             reason = statistics_unavailable(
-                setup.windows, setup.sgrid.kx, _signal(setup)
+                setup.windows,
+                setup.sgrid.kx,
+                _signal(setup),
+                exact=setup.cfg.exact_windows,
             )
             if reason is None:
                 return "solprop"
@@ -968,6 +966,11 @@ def _translate(  # noqa: PLR0913 - build_bridge's arguments, passed through
     reduction = _resolve_reduction(
         cfg.reduction if reduction is None else reduction, setup
     )
+    if cfg.exact_windows:
+        band = tgrid.omega[tgrid.sidx & (tgrid.omega > 0.0)]
+        reason = nyquist_reach(sgrid, band, setup.windows)
+        if reason is not None:
+            raise ConfigError(reason)
     node_budget = cfg.node_budget if node_budget is None else node_budget
     zsave = np.asarray(zsave, dtype=float)
     planes = _schedule_planes(zsave)
@@ -1021,7 +1024,9 @@ def _translate(  # noqa: PLR0913 - build_bridge's arguments, passed through
     # without a spec it would form its route's defaults (since solprop 0.3), which
     # nothing here reads.
     stats_spec = (
-        statistics_spec(setup.windows, sgrid.kx, _signal(setup))
+        statistics_spec(
+            setup.windows, sgrid.kx, _signal(setup), exact=cfg.exact_windows
+        )
         if reduction == "solprop"
         else None
     )
@@ -1194,6 +1199,9 @@ def build_bridge(  # noqa: PLR0913 - the setup, schedule and engine overrides, a
         "measure": "flux",
         "reduction": t.reduction,
     }
+    # The exact windows on the host hold masks and the input; through solprop they
+    # are the backend's apertures (statistics_spec).
+    host_exact = cfg.exact_windows and t.reduction == "host"
     return Bridge(
         setup=setup,
         zsave=t.zsave,
@@ -1225,10 +1233,10 @@ def build_bridge(  # noqa: PLR0913 - the setup, schedule and engine overrides, a
         identity=hashlib.sha256(repr(cfg).encode()).hexdigest()[:16],
         exact=(
             ExactWindows(sgrid, tgrid.omega, t.tables.k2, setup.windows)
-            if cfg.exact_windows
+            if host_exact
             else None
         ),
-        tables=t.tables if cfg.exact_windows else None,
+        tables=t.tables if host_exact else None,
     )
 
 

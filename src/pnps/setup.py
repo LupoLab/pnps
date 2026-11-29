@@ -188,13 +188,18 @@ class Config:
         (:func:`pnps.statistics.statistics_unavailable`) and ``'host'`` otherwise.
     exact_windows : bool
         Collect the windowed spectra (``i_omega_win``, ``i_omega_reimaged``) through
-        each window's exact hard disc (:class:`pnps.exact_windows.ExactWindows`)
-        instead of its rendering on the momentum grid, which misses the hard disc
-        by up to a few 1e-3 of the trace's peak for windows spanning a few bins
-        (``docs/windows.md``). The exact disc applies to the nonlinear part of each
-        plane, so it needs the host reduction (``'auto'`` resolves to it), holds the
-        input state for the subtraction, and holds one mask per window and band
-        frequency, ``n_windows * n_band * n^2`` doubles. Off by default.
+        each window's exact hard disc instead of its rendering on the momentum grid,
+        which misses the hard disc by up to a few 1e-3 of the trace's peak for
+        windows spanning a few bins (``docs/windows.md``). The exact disc applies to
+        the nonlinear part of each plane, the field less the input carried by the
+        linear flow, whose support is compact. With the solprop reduction (what
+        ``'auto'`` resolves to) solprop forms both on its backend (its ``exact``
+        aperture profile on the ``nonlinear`` field, SEP 53): no field leaves the
+        device, and the masks are built there once. With ``'host'`` this package
+        does it (:class:`pnps.exact_windows.ExactWindows`): it holds the input
+        state for the subtraction and one mask per window and band frequency,
+        ``n_windows * n_band * n^2`` doubles. The window's rendering (``apod``,
+        ``weighting``) then plays no part. Off by default.
     """
 
     lam0: float
