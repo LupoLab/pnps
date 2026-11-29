@@ -153,14 +153,31 @@ to the whole state with its input arms.
 
 A scan collects through them with `Config(exact_windows=True)`. Each plane's windowed
 spectra (`i_omega_win`, `i_omega_reimaged`) are then the exact discs' on the band, from
-$N = E - e^{Lz}E(0)$ formed on the host, and every other observable is unchanged. The
-price is the host reduction (`'auto'` resolves to it, and `'solprop'` is refused), the
-input state held for the subtraction, and the masks, `n_windows * n_band * n^2` doubles
-({func}`pnps.memory.memory_budget` counts all three). Against adaptive quadrature of an analytic compact
-field it agrees to $10^{-15}$, and references that sample the momentum plane 4, 8 and 16
-times more finely, by zero-padding $N$ in real space, converge onto it
-(`tests/test_exact_windows.py`; `examples/window_accuracy.py` makes the comparison on any
-run file). It needs the field on the host, with the linearly propagated input subtracted.
+$N = E - e^{Lz}E(0)$, and every other observable is unchanged. The window's rendering
+(`apod`, `weighting`) plays no part.
+
+- **On the backend (the default).** With the solprop reduction, which `'auto'` resolves
+  to, solprop forms $N$ and the exact discs itself: each window is an aperture with its
+  `exact` profile on the `nonlinear` field (solprop's SEP 53). It holds the input on the
+  device, forms $N$ inside its far-field pass without storing it, and builds the weights
+  there once. No field leaves the device, so a GPU run keeps its speed.
+- **On the host** (`reduction='host'`). This package forms $N$ and integrates it through
+  {class}`~pnps.exact_windows.ExactWindows`. The price is the input state held for the
+  subtraction and the masks, `n_windows * n_band * n^2` doubles
+  ({func}`pnps.memory.memory_budget` counts both), and a field copy per plane. It is the
+  reference the backend route is tested against, to rounding.
+
+Against adaptive quadrature of an analytic compact field the host masks agree to
+$10^{-15}$, and references that sample the momentum plane 4, 8 and 16 times more finely,
+by zero-padding $N$ in real space, converge onto them (`tests/test_exact_windows.py`;
+`examples/window_accuracy.py` makes the comparison on any run file). solprop's weights
+match these masks to rounding.
+
+A disc must stay inside the momentum grid: one that reaches $|k| = \pi/\Delta x$ along
+either axis on a band frequency would integrate a periodic copy of the spectrum, so a run
+with such a window is refused before it starts
+({func}`pnps.exact_windows.nyquist_reach`), on either route. The production windows are
+far inside it.
 
 ## Choosing the renderings
 

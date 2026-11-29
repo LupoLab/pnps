@@ -56,7 +56,13 @@ from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
 from pnps.grids import SpaceGrid
 
-__all__ = ["ExactWindows", "disc_transform", "exact_window_spectra", "wrap_share"]
+__all__ = [
+    "ExactWindows",
+    "disc_transform",
+    "exact_window_spectra",
+    "nyquist_reach",
+    "wrap_share",
+]
 
 
 def disc_transform(
@@ -252,6 +258,56 @@ def exact_window_spectra(
         ``(i_omega_win, i_omega_reimaged)``, each ``(n_windows, nt)``.
     """
     return ExactWindows(sgrid, omega, k2, windows, bins).reduce(nonlinear)
+
+
+def nyquist_reach(
+    sgrid: SpaceGrid,
+    omega: Float[np.ndarray, " n_bins"],
+    windows: tuple[WindowSpec, ...],
+) -> str | None:
+    """Return how a window's disc reaches the grid's Nyquist limit, or None.
+
+    The disc's transform takes the same value on every lag of the grid when its centre
+    moves by ``2 pi / dx``, so a disc that reaches ``|k| = pi / dx`` along either axis
+    integrates part of a periodic copy of the spectrum instead of the light beyond the
+    grid, which the grid cannot hold. solprop refuses such an exact aperture (SEP 53);
+    this is the same test, made before anything is built.
+
+    Parameters
+    ----------
+    sgrid : SpaceGrid
+        The transverse grid.
+    omega : numpy.ndarray
+        The frequencies the windows collect, rad/s.
+    windows : tuple of WindowSpec
+        The collection windows.
+
+    Returns
+    -------
+    str or None
+        The first window that reaches the limit and the wavelength from which it does,
+        or None.
+    """
+    limit = np.pi / sgrid.delta_x
+    omega = np.asarray(omega, dtype=float)
+    for j, w in enumerate(windows):
+        mapped = (
+            omega
+            if w.achromatic_wavelength is None
+            else np.full_like(omega, 2 * np.pi * c / w.achromatic_wavelength)
+        )
+        reach = (max(abs(w.holex), abs(w.holey)) + w.holediam / 2) * mapped
+        crossing = omega[reach / (c * w.zmask) >= limit]
+        if crossing.size:
+            return (
+                f"window {j + 1}'s exact disc reaches the transverse Nyquist limit "
+                f"pi/dx = {limit:.4g} rad/m at wavelengths from "
+                f"{2 * np.pi * c / crossing.min() * 1e9:.1f} nm down, where it would "
+                "integrate a periodic copy of the spectrum: sample the transverse "
+                "grid more finely (a larger n_transverse at the same r_max) or narrow "
+                "the band"
+            )
+    return None
 
 
 def _workers() -> int:

@@ -236,7 +236,9 @@ def memory_budget(
         setup.signal_region,
     )
     host_planes = t.reduction == "host" or setup.cfg.edge_diagnostic
-    exact = setup.cfg.exact_windows
+    # On the host the exact windows hold their masks, the input and each plane's
+    # linear part; through solprop they are the backend's, inside its ledger.
+    exact = setup.cfg.exact_windows and t.reduction == "host"
     omega = tgrid.omega
     band = int(np.count_nonzero((omega > 0.0) & (np.real(t.tables.k2) > 0.0)))
     return MemoryBudget(
