@@ -27,6 +27,7 @@ from pnps.simulate import (
     delayed_input,
     run_delay_point,
     simulate_delay_point,
+    visit_nonlinear,
 )
 from tests.helpers import TEST_BACKEND, analytic_source, measured_energy, tiny_config
 
@@ -356,3 +357,53 @@ def test_the_aliasing_reading_falls_as_the_grid_is_refined():
         readings.append(res["alias_fraction"][-1])
     assert readings[0] > readings[1] > readings[2]
     assert readings[0] > 0.1 and readings[1] > 1e-4 and readings[2] < 1e-6
+
+
+def test_the_nonlinear_part_is_what_the_kerr_response_generated(tiny_setup, tiny_zsave):
+    seen = []
+
+    def keep(z, field, nonlinear):
+        seen.append((z, field.copy(), nonlinear.copy()))
+
+    with build_bridge(tiny_setup, tiny_zsave, 1.25e-6, backend=TEST_BACKEND) as b:
+        visit_nonlinear(b, 0.0, keep)
+    assert [z for z, _, _ in seen] == list(tiny_zsave)
+    e0 = delayed_input(tiny_setup, 0.0)
+    # At the entrance nothing has been generated: exactly zero.
+    assert np.array_equal(seen[0][1], e0)
+    assert np.all(seen[0][2] == 0.0)
+    # Linear propagation keeps each transverse wavevector, so where the input is
+    # exactly zero (the signal corner behind compact input holes) the nonlinear
+    # part is the field itself, bit for bit.
+    dark = e0 == 0.0
+    _, field, nonlinear = seen[-1]
+    assert np.array_equal(nonlinear[dark], field[dark])
+    assert np.max(np.abs(nonlinear[dark])) > 0.0
+
+
+def test_without_the_kerr_response_the_nonlinear_part_is_rounding(
+    tiny_setup, tiny_zsave
+):
+    worst = []
+    with build_bridge(
+        tiny_setup, tiny_zsave, 1.25e-6, backend=TEST_BACKEND, nonlinear=False
+    ) as b:
+        visit_nonlinear(
+            b,
+            0.0,
+            lambda _z, field, nonlinear: worst.append(
+                np.max(np.abs(nonlinear)) / np.max(np.abs(field))
+            ),
+        )
+    # The configured operator against solprop's march of it: rung (i) of the
+    # validation ladder bounds the two at 1e-12 of the peak over 5 um.
+    assert max(worst) < 1e-12
+
+
+def test_visiting_needs_the_field_on_the_host(tiny_setup, tiny_zsave):
+    with build_bridge(
+        tiny_setup, tiny_zsave, 1.25e-6, backend="numpy_ref", reduction="host"
+    ) as b:
+        broken = replace(b, reduction="solprop")
+        with pytest.raises(EngineError, match="reduction='host'"):
+            visit_nonlinear(broken, 0.0, lambda *_: None)

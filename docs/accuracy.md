@@ -21,6 +21,11 @@ measured:
    (4 for the default `rk4ip`, 5 for `dopri5`) $D(h)$ is the $h$-run's own error
    up to a factor $2^p/(2^p - 1)$, and the $h/2$-run's error is about
    $D/(2^p - 1)$ once the steps are in the asymptotic regime.
+   {func}`pnps.calibrate.richardson_table` keeps the same differences per save
+   plane, window and observable, with each spectrum's peak and the plane's
+   `alias_fraction` beside them, so a window or a thickness that limits the step
+   can be seen, and the differences can be normalised by a trace's peak over
+   several delays rather than by each spectrum's own.
 2. **Order verification** ({func}`pnps.calibrate.convergence_order`): the
    observed order between halvings must be the march's — a live correctness check
    of the stepper, run on your exact configuration. Coarse steps (one or two per
@@ -30,6 +35,21 @@ measured:
    target (e.g. $D \le 5\times10^{-4}$ for $10^{-3}$ trace fidelity), run
    the whole scan at that fixed $h$, and re-verify a few sentinel delays at
    $h/2$ afterwards. `examples/calibrate_production.py` packages this.
+
+## Isolating what the nonlinearity generated
+
+{func}`pnps.simulate.visit_nonlinear` streams one delay point plane by plane, handing
+on the field $E(z)$ and its nonlinear part $N(z) = E(z) - e^{Lz} E(0)$: the input
+carried by the configured linear operator alone
+({func}`pnps.bridge.bridge_tables`, {func}`pnps.reference.apply_linear`), which is
+solprop's own operator, applied in the interaction picture without truncation error, so
+the two agree to rounding (below $10^{-12}$ of the peak on the test grid). $N$ is the
+four-wave-mixing signal and the Kerr changes of the arms. Linear propagation in the
+homogeneous slab keeps each transverse wavevector, so wherever the input is zero in
+momentum, as in a signal window behind compact input holes, $N$ is the field itself.
+Error studies use it to tell the signal's error apart from light that leaks from the
+arms ({meth}`pnps.bridge.Bridge.visit` is the plane-by-plane form of
+{meth}`pnps.bridge.Bridge.march`, holding one plane at a time).
 
 Fixed steps also make runs deterministic: a replayed schedule is
 bit-reproducible on a given backend, and one bridge serving many delay points
