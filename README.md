@@ -92,6 +92,19 @@ GPUs need solprop's native backend built from source; see the manual's installat
 page. To work on pnps itself, clone the repository and run `uv sync`
 ([`CONTRIBUTING.md`](https://github.com/LupoLab/pnps/blob/main/CONTRIBUTING.md)).
 
+## Running on CPUs
+
+Set the thread budget with `SOLPROP_THREADS` (or let the allocation set it), and
+**leave OpenMP's thread binding unset**: no `OMP_PROC_BIND` or `OMP_PLACES` in the
+environment or the job script. Under binding, starting solprop's native backend pins
+the process's main thread to one CPU, and a run then uses about one core of its
+allocation: five times slower per step at the production shape on 16 cores. pnps
+restores the thread's CPUs when it finds it pinned, and warns
+(`ThreadBindingWarning`). Confining a process to a set of cores, with Slurm,
+`taskset` or `numactl`, is fine. The manual's
+[clusters page](https://pnps.readthedocs.io/en/stable/clusters.html) has the
+measurements and an example Slurm script.
+
 ## Documentation
 
 The manual is at [pnps.readthedocs.io](https://pnps.readthedocs.io/en/stable/): the model,

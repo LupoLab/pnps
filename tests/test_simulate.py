@@ -29,7 +29,13 @@ from pnps.simulate import (
     simulate_delay_point,
     visit_nonlinear,
 )
-from tests.helpers import TEST_BACKEND, analytic_source, measured_energy, tiny_config
+from tests.helpers import (
+    TEST_BACKEND,
+    analytic_source,
+    measured_energy,
+    sd_config,
+    tiny_config,
+)
 
 
 def test_output_keys_shapes_and_units(tiny_setup, tiny_zsave):
@@ -303,21 +309,89 @@ def test_a_profile_without_a_conventional_edge_must_be_given_one():
         build_setup(tiny_config(windows=(window,)))
 
 
-def test_growing_field_energy_is_an_engine_error(tiny_setup, tiny_zsave, monkeypatch):
-    # The march never gains energy (the operator only absorbs and the Kerr term
-    # conserves it), so a plane that does is reported as an instability.
+def _lossless(**overrides):
+    """The tiny configuration with no absorber: nothing may remove photons."""
+    return build_setup(
+        tiny_config(gamma_max=0.0, transverse_absorber=False, **overrides)
+    )
+
+
+def _photon_number(res, setup):
+    """Each plane's photon number ``sum eta |E|^2 / omega``, in spectrum units."""
+    live = setup.tgrid.omega > 0  # an off-band bin sits at omega = 0, carrying nothing
+    return np.sum(res["i_omega_beam"][:, live] / setup.tgrid.omega[live], axis=-1)
+
+
+def test_lossless_kerr_conserves_the_photon_number_and_moves_the_energy():
+    # The envelope Kerr response without third-harmonic generation conserves the
+    # photon number, not the energy (docs/dev/numerics.md). At a converged step the
+    # photon number holds to the march's residue (measured 1.1e-12 at this step,
+    # falling as h^4.5), while the energy rises by the Kerr exchange, 8.4e-8 of the
+    # nonlinear phase (B = 0.009 rad here: +7.6e-10, converged to 0.3 %).
+    setup = _lossless()
+    res = simulate_delay_point(
+        setup, 0.0, np.array([0.0, 5e-6]), h_target=0.15625e-6, backend=TEST_BACKEND
+    )
+    photons = _photon_number(res, setup)
+    energy_change = res["energy"][-1] / res["energy"][0] - 1
+    assert abs(photons[-1] / photons[0] - 1) < 1e-11  # ten times the residue
+    assert energy_change == pytest.approx(7.6e-10, rel=0.05)  # the step's 0.3 % in it
+
+
+@pytest.mark.parametrize(
+    ("layout", "energy", "stepper", "h"),
+    [
+        ("tg", 1e-8, "rk4ip", 0.625e-6),
+        ("tg", 1e-6, "rk4ip", 2.5e-6),
+        ("tg", 1e-6, "dopri5", 2.5e-6),
+        ("sd", 1e-6, "rk4ip", 1.25e-6),
+    ],
+)
+def test_a_lossless_run_stays_within_the_photon_allowance(layout, energy, stepper, h):
+    # Every lossless run, at coarse steps and up to a nonlinear phase of 0.9 rad
+    # (1e-6 J), keeps its photon number within the march's allowance at every plane:
+    # the guard never stops a sound run. The SD layout has the largest measured march
+    # coefficient (6.3e-4 for one 1.25 um step, of the 1e-2 allowed).
+    make = sd_config if layout == "sd" else tiny_config
+    setup = build_setup(
+        make(gamma_max=0.0, transverse_absorber=False, energy=energy, stepper=stepper)
+    )
+    zsave = np.array([0.0, 1.25e-6, 2.5e-6, 5e-6])
+    with build_bridge(setup, zsave, h, backend=TEST_BACKEND) as bridge:
+        res = run_delay_point(bridge, 0.0)  # the guard runs at every plane
+        allowance = [bridge.photon_allowance(0.0, z) for z in zsave[1:]]
+    growth = _photon_number(res, setup)[1:] / _photon_number(res, setup)[0] - 1
+    assert np.all(growth <= allowance)
+
+
+def test_exponential_photon_growth_is_an_engine_error(monkeypatch):
+    # An instability grows exponentially from rounding. Seeded at 1e-15 with an
+    # e-folding length of 0.25 um it passes the allowance of an interval (2.6e-8:
+    # two 0.625 um steps at this Kerr rate) at the last plane, 5 um, where it is
+    # 4.9e-7; the old fixed bound on the energy, 1e-6, would not have seen it within
+    # the slab.
+    setup = _lossless()
+    zsave = np.linspace(0.0, 5e-6, 5)
     reduce = Reducer.reduce
-    planes = iter(range(100))
+    planes = iter(range(len(zsave)))
 
     def growing(self, field):
         obs = reduce(self, field)
-        return obs._replace(energy=obs.energy * (1 + next(planes)))
+        z = zsave[next(planes)]
+        return obs._replace(
+            i_omega_beam=obs.i_omega_beam * (1 + 1e-15 * np.exp(z / 0.25e-6))
+        )
 
     monkeypatch.setattr(Reducer, "reduce", growing)
-    with pytest.raises(EngineError, match="energy grew"):
-        simulate_delay_point(
-            tiny_setup, 0.0, tiny_zsave, h_target=2.5e-6, backend=TEST_BACKEND
-        )
+    with build_bridge(
+        setup, zsave, 0.625e-6, backend=TEST_BACKEND, reduction="host"
+    ) as bridge:
+        assert 2e-8 < bridge.photon_allowance(zsave[3], zsave[4]) < 4.9e-7
+        with pytest.raises(
+            EngineError,
+            match=r"photon number grew between z = 3\.75e-06 m and 5e-06 m",
+        ):
+            run_delay_point(bridge, 0.0)
 
 
 @pytest.mark.medium

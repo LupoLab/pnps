@@ -15,6 +15,7 @@ task; the module pages below give every signature.
 | Separate what the nonlinearity generated | {func}`pnps.simulate.visit_nonlinear` |
 | Integrate a window's exact hard disc | {func}`pnps.exact_windows.exact_window_spectra` |
 | Build the exact hard-disc masks once, for many planes | {class}`pnps.exact_windows.ExactWindows` |
+| Bound the nonlinear phase of a configuration | {func}`pnps.bridge.peak_kerr_rate` |
 | Measure energy by the axial flux | {mod}`pnps.flux` |
 | Inject a measured or simulated pulse | {func}`pnps.input_pulse.load_input_pulse`, {func}`pnps.input_pulse.centre_pulse`, {func}`pnps.input_pulse.spectral_window` |
 | Size the grids | {func}`pnps.grids.time_grid`, {func}`pnps.grids.space_grid`, {func}`pnps.grids.optimal_spatial_grid` |

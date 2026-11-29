@@ -75,10 +75,42 @@ its ledger, so run it on a node of the kind the job will run on. Each delay poin
 need no communication and a failed task is rerun as it is: the file resumes.
 
 On a CPU node of several NUMA domains (sockets, or chiplet groups), run one process per
-domain, each bound to its domain's cores and memory, rather than one process per node:
-the field volumes are tens of GiB, and a process whose threads span domains spends its
-time on remote memory. Set the thread budget to the cores a task owns (`SOLPROP_THREADS`, which holds
-solprop's pools and this package's numba pool within it) and let OpenMP wait passively
-(`OMP_WAIT_POLICY=passive`), as the example script does. Calibrate the native backend
-once per node type before the array job (`solprop calibrate`, run with the task's thread
-budget), so that no task spends its first point measuring ({doc}`engine`).
+domain, each confined by Slurm to its domain's cores and memory, rather than one process
+per node: the field volumes are tens of GiB, and a process whose threads span domains
+spends its time on remote memory. Set the thread budget to the cores a task owns
+(`SOLPROP_THREADS`, which holds solprop's pools and this package's numba pool within
+it), as the example script does. Calibrate the native backend once per node type before
+the array job (`solprop calibrate`, run with the task's thread budget), so that no task
+spends its first point measuring ({doc}`engine`).
+
+(omp-binding)=
+### Leave OpenMP's thread binding unset
+
+Confining a process to a set of cores (Slurm's allocation, `--cpu-bind`, `taskset`,
+`numactl`) is right. Binding OpenMP's threads inside it is not: **do not set
+`OMP_PROC_BIND` or `OMP_PLACES`** (nor `GOMP_CPU_AFFINITY` or `KMP_AFFINITY`) for a pnps
+run. With none of them set, solprop's native backend leaves its threads unpinned and
+chooses its own wait policy, so `OMP_WAIT_POLICY` can be left unset too: on 16 cores the
+step took 11.4 s with solprop's choice and 10.5 s with `OMP_WAIT_POLICY=passive`, one
+sample each.
+
+Under `OMP_PROC_BIND`, importing solprop's native backend starts its OpenMP runtime, which
+binds the main thread to its first place: one CPU. Every thread the main thread starts
+afterwards inherits that CPU, numba's pool (the input former and the host reducer) among
+them, and the march itself slows with it: the run uses about one core of the task.
+Measured with `pnps scan` at the production shape, one delay to 2 µm at two steps, on
+16 cores of an AMD EPYC node of a Slurm cluster (2026-11-29):
+
+| environment | s per step | CPU in use |
+|---|---|---|
+| `OMP_PROC_BIND=close OMP_PLACES=cores`, before pnps undid the binding | 75.6 | about 1.1 cores |
+| neither set | 14.7 | about 12 cores |
+
+pnps now undoes the binding itself. When the native backend has confined the main thread
+to fewer CPUs than the process had, it restores them before its numba pool starts and
+emits a {class}`~pnps.exceptions.ThreadBindingWarning`
+({func}`pnps.kernels.release_main_thread`). A bound run restored this way stepped within
+10 % of an unbound one (11.5 s against 10.5 s on 16 cores of an AMD EPYC 7513), but the
+warning means the job script should drop the variables. To check a running job, read its
+main thread's CPUs: `grep Cpus_allowed_list /proc/<pid>/status` should list the task's
+cores, not one.

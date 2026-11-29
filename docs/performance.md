@@ -33,10 +33,18 @@ B is 384 × 384 × 600 and C the production 768 × 768 × 600.
 | AMD EPYC Zen 5, 64 cores | `native`, OpenMP | 380 | 1640 | 2026-10 |
 | NVIDIA H200 | `native`, CUDA | 51.6 | 227 | 2026-10 |
 | Apple M5 Max, 18 threads | `native`, OpenMP | 1070 | — | 2026-10 |
+| AMD EPYC 7513 (Zen 3), 16 cores of a node | `native`, OpenMP | — | 10 500 | 2026-11 |
 
 The step grows faster than the transform count from B to C (about 4.3 times per
 step for the transforms alone): the larger state no longer fits the caches, on the
 CPU and on the device alike.
+
+The EPYC 7513 row is the difference between two `pnps scan` runs of one delay to 2 µm,
+of four and eight steps, with the same two save planes, so the planes cancel; OpenMP's
+variables were left unset. Under `OMP_PROC_BIND=close OMP_PLACES=cores` the same run took
+75.6 s per step against 14.7 s unbound on 16 cores of another EPYC node, as the run then
+used about one core, until pnps began undoing that binding: leave it unset
+({doc}`clusters`).
 
 ## The reduction
 

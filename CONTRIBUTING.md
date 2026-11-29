@@ -40,6 +40,8 @@ you compared against (a measurement, a paper, an analytic limit) and at what par
 
 That is all a report needs. A maintainer fills in the rest.
 
+Report a security problem privately instead, as [`SECURITY.md`](SECURITY.md) describes.
+
 ## Writing an issue
 
 Planned work lives in [GitHub issues](https://github.com/LupoLab/pnps/issues). So an issue
@@ -151,6 +153,15 @@ A pull request is ready to merge when:
 - Every numerical tolerance in a test is justified in a comment, and every new dependency
   has been agreed.
 - The manual page, docstrings and release-note fragment are present.
+
+## Merging
+
+`main` takes pull requests through GitHub's merge queue. A pull request does not have to
+be up to date with `main`: when it is ready, choose **Merge when ready** (or arm
+auto-merge). The queue then tests it merged onto the current `main`, together with the
+entries ahead of it, and merges it only if CI passes there, so `main` never gets an
+untested combination. Don't update a branch from `main` just to rerun CI; update it only
+to resolve a conflict.
 
 ## Licence
 

@@ -25,9 +25,14 @@ def _ledger(setup, backend: str) -> dict[str, int]:
 @pytest.mark.parametrize("backend", sorted({"numpy_ref", TEST_BACKEND}))
 def test_memory_budget_is_the_backends_ledger(tiny_setup, backend):
     # The budget builds the backend and reads its ledger: every buffer to the byte.
-    # native also lists the heap its FFT planner grew by, a measurement that is
-    # smaller once the planner has cached a plan, so the budget's first build bounds
-    # a later one's.
+    # native also lists the heap its FFT planner grew by. That row is the allocator's
+    # bytes in use before and after planning, so it carries the allocator's state:
+    # glibc counts the chunks a thread keeps cached (tcache) as in use, and on Linux
+    # two builds of this setup read 18-22 kB in either order, a later build often
+    # the larger. The first planning in a process also pays the planner's one-time
+    # tables (165 kB against a later 25 kB on macOS), so the budget may read far
+    # more; a later build may read more only by the allocator's few kB, which the
+    # budget, counted in field volumes, can ignore below 1 % of one.
     budget = memory_budget(tiny_setup, ZSAVE, H, backend=backend)
     ledger = _ledger(tiny_setup, backend)
     assert budget.backend == backend
@@ -35,8 +40,9 @@ def test_memory_budget_is_the_backends_ledger(tiny_setup, backend):
     growth = {name for name in ledger if name.endswith("heap_growth")}
     for name in set(ledger) - growth:
         assert budget.engine[name] == ledger[name], name
+    volume = 16 * tiny_setup.sgrid.n**2 * tiny_setup.tgrid.nt
     for name in growth:
-        assert 0 <= ledger[name] <= budget.engine[name], name
+        assert 0 <= ledger[name] < budget.engine[name] + 1e-2 * volume, name
 
 
 def test_memory_budget_parts_and_peak(tiny_setup):
