@@ -12,18 +12,26 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.constants import c, epsilon_0
 from solprop import __version__
 from solprop.exceptions import BackendError, BoundaryWarning
 from solprop.grid import EnvelopeGrid, FreeGrid
 
 from pnps import bridge as bridge_module
-from pnps.bridge import BOUNDARY_CHECK, bridge_tables, build_bridge, check_grid_rule
+from pnps.bridge import (
+    BOUNDARY_CHECK,
+    bridge_tables,
+    build_bridge,
+    check_grid_rule,
+    peak_kerr_rate,
+)
 from pnps.exceptions import ConfigError, EngineError, GridRuleError
 from pnps.io_h5 import ENGINE_KEYS
+from pnps.materials import silica_index
 from pnps.reference import materials_tables
 from pnps.setup import Config, build_setup
 from pnps.simulate import delayed_input, run_delay_point
-from tests.helpers import TEST_BACKEND, tiny_config
+from tests.helpers import TEST_BACKEND, sd_config, tiny_config
 
 H = 0.625e-6  # a step the bridge tests can afford; accuracy is not tested here
 
@@ -270,3 +278,52 @@ def test_the_host_reduction_asks_solprop_for_no_statistics(bridge, tiny_setup):
         tau=0.0,
     )
     assert stats == [[] for _ in bridge.zsave]
+
+
+# --- the photon-number guard -----------------------------------------------------
+
+
+def _measured_kerr_rate(setup, field):
+    """``k0 n2 I`` at the peak of a state's field, by transforming it to (y, x, t)."""
+    peak = float(np.max(np.abs(np.fft.ifftn(field)) ** 2))
+    omega0 = 2 * np.pi * c / setup.cfg.lam0
+    n0 = float(np.real(silica_index(np.array([omega0]))[0]))
+    return omega0 / c * setup.n2 * n0 * epsilon_0 * c / 2 * peak
+
+
+@pytest.mark.parametrize("make", [tiny_config, sd_config])
+def test_peak_kerr_rate_is_the_formed_inputs_peak(make):
+    # The arms' on-axis amplitudes summed coherently: a transform-limited input at
+    # zero delay attains it, up to reading the admittance n cos(theta) as n, theta^2/2
+    # at the holes' outer edge (13 mrad in the slab): 9e-5 (measured 5e-5 and 2e-5).
+    setup = build_setup(make())
+    measured = _measured_kerr_rate(setup, delayed_input(setup, 0.0))
+    assert_allclose(peak_kerr_rate(setup), measured, rtol=9e-5)
+    # A delayed test arm no longer overlaps the gates at the peak: still bounded.
+    assert _measured_kerr_rate(setup, delayed_input(setup, 3e-15)) < peak_kerr_rate(
+        setup
+    )
+
+
+def test_peak_kerr_rate_is_linear_in_the_energy():
+    rates = [peak_kerr_rate(build_setup(tiny_config(energy=e))) for e in (1e-8, 1e-7)]
+    assert_allclose(rates[1], 10 * rates[0], rtol=1e-12)  # intensity is energy-linear
+
+
+def test_the_march_allowance_is_quadratic_in_the_kerr_rate(bridge, tiny_setup):
+    # Two planes 2.5 um apart, four steps of H between them: the allowance is the
+    # march coefficient times (kerr_rate H)^2 per step, plus rounding far below it.
+    assert bridge.kerr_rate == peak_kerr_rate(tiny_setup)
+    march = bridge_module._MARCH_PHOTON_COEFFICIENT * 4 * (bridge.kerr_rate * H) ** 2
+    allowance = bridge.photon_allowance(0.0, 2.5e-6)
+    assert march < allowance < march + 1e-11
+    assert bridge.photon_allowance(0.0, 5e-6) > allowance  # twice the steps
+
+
+def test_a_linear_bridge_is_allowed_only_rounding(tiny_setup, tiny_zsave):
+    with build_bridge(
+        tiny_setup, tiny_zsave, H, backend=TEST_BACKEND, nonlinear=False
+    ) as linear:
+        assert linear.kerr_rate == 0.0
+        # Fifteen transforms per step of 4e5 points and two sums of them, in eps.
+        assert 0.0 < linear.photon_allowance(0.0, 5e-6) < 1e-11
