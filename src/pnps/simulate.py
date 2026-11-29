@@ -17,24 +17,40 @@ The delay convention is "gate": the test (probe) beamlet is multiplied by
 ``+tau``. Downstream readers must not reverse the delay axis.
 """
 
+from collections.abc import Callable
+
 import numpy as np
 from jaxtyping import Complex, Float
 
 from pnps.absorber import lap_lost
-from pnps.bridge import Bridge, build_bridge
+from pnps.bridge import Bridge, bridge_tables, build_bridge
 from pnps.exceptions import ConfigError, DelayError
 from pnps.form_input import (
     form_input,
 )
+from pnps.reference import apply_linear
 from pnps.setup import Setup
 
 __all__ = [
     "DIAGNOSTICS",
     "OBSERVABLES",
     "SPECTRAL_DIAGNOSTICS",
+    "NonlinearVisitor",
     "delayed_input",
     "run_delay_point",
     "simulate_delay_point",
+    "visit_nonlinear",
+]
+
+#: A visitor of :func:`visit_nonlinear`: the position in m, the field there and its
+#: nonlinear part, each ``(n, n, nt)`` and valid only during the call.
+NonlinearVisitor = Callable[
+    [
+        float,
+        Complex[np.ndarray, "n_y n_x n_omega"],
+        Complex[np.ndarray, "n_y n_x n_omega"],
+    ],
+    None,
 ]
 
 #: The per-window and signal-region spectra every save position yields.
@@ -228,3 +244,59 @@ def simulate_delay_point(
     _check_delay(setup, tau)
     with build_bridge(setup, zsave, h_target, backend=backend) as bridge:
         return run_delay_point(bridge, tau)
+
+
+def visit_nonlinear(bridge: Bridge, tau: float, visitor: NonlinearVisitor) -> None:
+    """Propagate one delay point and hand each plane on with its nonlinear part.
+
+    The nonlinear part is ``N(z) = E(z) - exp(L z) E(0)``: the field minus the input
+    carried by the configured linear operator alone (:func:`pnps.bridge.bridge_tables`
+    with :func:`pnps.reference.apply_linear`, the operator solprop applies, equal to
+    its march to about 1e-12 of the peak; ``tests/test_ladder.py``, rung (i)). It is
+    everything the nonlinear polarisation has generated: the four-wave-mixing signal
+    and the Kerr changes of the arms. Linear propagation in the homogeneous slab keeps
+    each component's transverse wavevector, so wherever the input is exactly zero in
+    momentum, such as a signal window behind compact input holes, ``N`` is the field
+    itself.
+
+    The planes are streamed (:meth:`pnps.bridge.Bridge.visit`): the input and one plane
+    with its nonlinear part are held at a time, three field volumes.
+
+    Parameters
+    ----------
+    bridge : Bridge
+        The configuration on solprop, with ``reduction="host"``.
+    tau : float
+        The delay in s.
+    visitor : callable
+        Called at every save position with the position in m, the field and its
+        nonlinear part, each ``(n, n, nt)``; both arrays are reused after the call.
+
+    Raises
+    ------
+    ConfigError
+        If the delay exceeds the protected time headroom.
+    DelayError
+        If ``tau`` is not a scalar.
+    EngineError
+        If the bridge reduces with solprop's statistics.
+    """
+    setup = bridge.setup
+    _check_delay(setup, tau)
+    e0 = delayed_input(setup, float(tau))
+    tables = bridge_tables(bridge)
+
+    def visit(z: float, field: Complex[np.ndarray, "n_y n_x n_omega"]) -> None:
+        """Subtract the linearly propagated input and hand both on.
+
+        Parameters
+        ----------
+        z : float
+            The position, m.
+        field : numpy.ndarray
+            The field there.
+        """
+        visitor(z, field, field - apply_linear(e0, tables, z))
+
+    # The bridge marches a copy: e0 itself is kept for the subtraction.
+    bridge.visit(e0.copy(), visit, tau=float(tau))

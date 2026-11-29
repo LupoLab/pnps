@@ -237,6 +237,61 @@ class Bridge:
         """
         return self.runner.backend
 
+    def visit(
+        self,
+        field0: Complex[np.ndarray, "n_y n_x n_omega"],
+        visitor: Callable[[float, Complex[np.ndarray, "n_y n_x n_omega"]], None],
+        *,
+        tau: float | None = None,
+    ) -> None:
+        """Propagate one input state and hand the field at every position to a callback.
+
+        The field is solprop's own buffer, read-only and valid only while ``visitor``
+        runs, so one plane at a time is ever held: this is the streaming form of
+        :meth:`march`, for studies at the production shape.
+
+        Parameters
+        ----------
+        field0 : numpy.ndarray
+            The input state ``(n, n, nt)``, complex128, C-contiguous, at z = 0.
+        visitor : callable
+            Called with the position in m and the field there, ``(n, n, nt)``, at every
+            position of :attr:`zsave`, in order. Copy what must outlive the call.
+        tau : float or None, optional
+            The delay ``field0`` was formed for, which names the input in solprop's
+            record instead of a digest of its bytes; None digests it.
+
+        Raises
+        ------
+        ConfigError
+            If ``field0`` has the wrong shape, type or layout.
+        EngineError
+            If the bridge reduces with solprop's statistics, whose planes carry no
+            field.
+        """
+        if self.reduction != "host":
+            raise EngineError(
+                "visiting the field needs reduction='host': solprop's statistics "
+                "keep no field"
+            )
+        n, nt = self.setup.sgrid.n, self.setup.tgrid.nt
+
+        def receive(z: float, plane: SavedPlane) -> None:
+            """Hand the plane's field on in this package's layout.
+
+            Parameters
+            ----------
+            z : float
+                The position, m.
+            plane : solprop.output.schema.SavedPlane
+                The saved plane.
+            """
+            visitor(z, _field_of(plane).reshape(n, n, nt))
+
+        inputs = [field0]
+        del field0
+        self._run(inputs, receive, tau=tau)
+
     def march(
         self,
         field0: Complex[np.ndarray, "n_y n_x n_omega"],
@@ -246,7 +301,8 @@ class Bridge:
         """Propagate one input state and return a copy of the field at every position.
 
         Every field is kept, so this is for tests and small grids: a run keeps only
-        the reductions (:meth:`observations`).
+        the reductions (:meth:`observations`), and a study streams the planes
+        (:meth:`visit`).
 
         Parameters
         ----------
@@ -265,25 +321,11 @@ class Bridge:
         ------
         ConfigError
             If ``field0`` has the wrong shape, type or layout.
+        EngineError
+            If the bridge reduces with solprop's statistics.
         """
-        n, nt = self.setup.sgrid.n, self.setup.tgrid.nt
         fields: list[tuple[float, Complex[np.ndarray, "n_y n_x n_omega"]]] = []
-
-        def keep(z: float, plane: SavedPlane) -> None:
-            """Keep a copy of the plane's field.
-
-            Parameters
-            ----------
-            z : float
-                The position, m.
-            plane : solprop.output.schema.SavedPlane
-                The saved plane.
-            """
-            fields.append((z, np.array(_field_of(plane), copy=True).reshape(n, n, nt)))
-
-        inputs = [field0]
-        del field0
-        self._run(inputs, keep, tau=tau)
+        self.visit(field0, lambda z, field: fields.append((z, field.copy())), tau=tau)
         return fields
 
     def observations(

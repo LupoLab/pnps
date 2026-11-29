@@ -8,15 +8,19 @@ There is no in-loop error norm in this package — deliberately. A whole-field l
 truncation error, the usual adaptive-step control, is blind to the four-wave-mixing
 signal living orders of magnitude below the pumps in the same array. Here the error is
 controlled on the *measured quantity*: run the fixed-step propagation at step target h
-and h/2 and compare every extracted observable (:func:`richardson_metric`); confirm the
-expected convergence order (:func:`convergence_order`); then run the production scan at
-a step size whose metric is comfortably below the target accuracy.
+and h/2 and compare every extracted observable (:func:`richardson_metric`, or per save
+plane and window with :func:`richardson_table`); confirm the expected convergence order
+(:func:`convergence_order`); then run the production scan at a step size whose metric is
+comfortably below the target accuracy.
 
 The propagation is solprop's Runge-Kutta march (DOPRI5, fifth order) replayed
 on a fixed schedule, so a healthy configuration shows an observed order near 5;
 the first-Born check that validates the emergent signal independently of any
 stepper is :func:`pnps.reference.first_born_signal`.
 """
+
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 import numpy as np
 from jaxtyping import Float
@@ -25,7 +29,61 @@ from pnps.bridge import build_bridge
 from pnps.setup import Setup
 from pnps.simulate import OBSERVABLES, run_delay_point
 
-__all__ = ["convergence_order", "richardson_metric"]
+__all__ = [
+    "RichardsonTable",
+    "convergence_order",
+    "richardson_metric",
+    "richardson_table",
+]
+
+
+@dataclass(frozen=True)
+class RichardsonTable:
+    """The h against h/2 differences of every observable, per save plane and window.
+
+    Attributes
+    ----------
+    h_target : float
+        The coarser step target ``h``, m.
+    difference : mapping of str to numpy.ndarray
+        For each observable of :data:`pnps.simulate.OBSERVABLES`, the largest
+        absolute difference over frequency between the h and h/2 runs: ``(n_z,
+        n_windows)`` for the windowed spectra, ``(n_z,)`` for ``i_omega_full``.
+    peak : mapping of str to numpy.ndarray
+        The h/2 run's peak over frequency, the same shapes.
+    alias_fraction : numpy.ndarray
+        The h/2 run's share of the energy outside the inner momentum box at each
+        plane, ``(n_z,)`` (:attr:`pnps.observables.Observation.alias_fraction`).
+    """
+
+    h_target: float
+    difference: Mapping[str, Float[np.ndarray, "*shape"]]
+    peak: Mapping[str, Float[np.ndarray, "*shape"]]
+    alias_fraction: Float[np.ndarray, " n_z"]
+
+    def relative(self, key: str) -> Float[np.ndarray, "*shape"]:
+        """Return one observable's differences over its own peaks.
+
+        A spectrum with a zero peak (a window dark at the entrance) contributes
+        zero.
+
+        Parameters
+        ----------
+        key : str
+            An observable of :data:`pnps.simulate.OBSERVABLES`.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``difference / peak``, the shape of ``difference[key]``.
+        """
+        peak = self.peak[key]
+        return self.difference[key] / np.where(peak > 0, peak, np.inf)
+
+    @property
+    def worst(self) -> float:  # numpydoc ignore=RT01
+        """The largest peak-normalised difference over everything compared."""
+        return max(float(np.max(self.relative(key))) for key in self.difference)
 
 
 def richardson_metric(
@@ -68,16 +126,53 @@ def richardson_metric(
         ``D`` is the h-run's own error up to a factor ``32/31`` and the
         h/2-run's error is about ``D/31``.
     """
+    return richardson_table(setup, tau, zsave, h_target, backend=backend).worst
+
+
+def richardson_table(
+    setup: Setup,
+    tau: float,
+    zsave: Float[np.ndarray, " n_z"],
+    h_target: float,
+    *,
+    backend: str = "auto",
+) -> RichardsonTable:
+    """Tabulate the h against h/2 differences per save plane, window and observable.
+
+    The table behind :func:`richardson_metric`, whose number is its
+    :attr:`RichardsonTable.worst`. Keeping the differences and the peaks apart lets
+    a caller normalise by a trace's peak over several delays rather than by each
+    spectrum's own.
+
+    Parameters
+    ----------
+    setup : Setup
+        The configuration (:func:`pnps.setup.build_setup`).
+    tau : float
+        The delay to probe, in s.
+    zsave : numpy.ndarray
+        Save positions, as for :func:`pnps.simulate.simulate_delay_point`.
+    h_target : float
+        The coarser step target in m.
+    backend : str
+        Backend registry name in solprop, see :func:`pnps.bridge.build_bridge`.
+
+    Returns
+    -------
+    RichardsonTable
+        The differences, the h/2 run's peaks and its aliasing proxy.
+    """
     coarse, fine = (
         _run(setup, tau, zsave, h, backend) for h in (h_target, h_target / 2)
     )
-    worst = 0.0
-    for key in OBSERVABLES:
-        a, b = coarse[key], fine[key]
-        peak = np.max(b, axis=-1, keepdims=True)
-        rel = np.abs(a - b) / np.where(peak > 0, peak, np.inf)
-        worst = max(worst, float(np.max(rel)))
-    return worst
+    return RichardsonTable(
+        h_target=float(h_target),
+        difference={
+            key: np.max(np.abs(coarse[key] - fine[key]), axis=-1) for key in OBSERVABLES
+        },
+        peak={key: np.max(fine[key], axis=-1) for key in OBSERVABLES},
+        alias_fraction=np.asarray(fine["alias_fraction"], dtype=float),
+    )
 
 
 def convergence_order(
