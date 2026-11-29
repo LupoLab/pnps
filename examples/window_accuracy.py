@@ -48,6 +48,7 @@ from scipy.constants import c
 
 from pnps.beams import chromatic_mask, quadrature_holediam
 from pnps.bridge import Bridge, bridge_tables, build_bridge
+from pnps.exact_windows import exact_window_spectra, wrap_share
 from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
 from pnps.observables import Observation
@@ -257,6 +258,18 @@ def measure_delay(study: Study, tau: float) -> dict[str, np.ndarray]:
                 nonlinear, study.setup, study.tables.k2, study.bins, study.hard, pad
             )
             rows[f"ref{pad}_win"], rows[f"ref{pad}_axis"] = energy, axis
+        # The exact hard-disc integrals on the run's own grid, and what they cost.
+        start = time.perf_counter()
+        energy, axis = exact_window_spectra(
+            nonlinear, study.setup.sgrid, study.setup.tgrid.omega, study.tables.k2,
+            study.setup.windows, study.bins,
+        )  # fmt: skip
+        rows["exact_seconds"] = np.array(time.perf_counter() - start)
+        rows["exact_win"], rows["exact_axis"] = (
+            energy[:, study.bins],
+            axis[:, study.bins],
+        )
+        rows["wrap_share"] = np.array(wrap_share(nonlinear))
         for key, value in rows.items():
             record.setdefault(key, []).append(value)
         print(
@@ -274,7 +287,7 @@ def main() -> None:
     parser.add_argument("run", type=Path, help="a pnps run file (TOML)")
     parser.add_argument("--taus", type=float, nargs="+", required=True)
     parser.add_argument("--planes", type=float, nargs="+", required=True, help="m")
-    parser.add_argument("--pads", type=int, nargs="+", default=[4, 8])
+    parser.add_argument("--pads", type=int, nargs="*", default=[4, 8])
     parser.add_argument("--h", type=float, default=None, help="step, m (run file's)")
     parser.add_argument("--band", type=float, nargs=2, default=[190e-9, 400e-9])
     parser.add_argument("--backend", default="auto")
