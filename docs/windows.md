@@ -149,7 +149,14 @@ builds these masks once and applies them to every plane at the cost of a grid su
 any other rendering; {func}`pnps.exact_windows.exact_window_spectra` is its one-plane
 form. Both return the units of the grid's own sums. Unlike the compact renderings the
 masks reach every bin, which is why they are exact only for $N$ and must never be applied
-to the whole state with its input arms. Against adaptive quadrature of an analytic compact
+to the whole state with its input arms.
+
+A scan collects through them with `Config(exact_windows=True)`. Each plane's windowed
+spectra (`i_omega_win`, `i_omega_reimaged`) are then the exact discs' on the band, from
+$N = E - e^{Lz}E(0)$ formed on the host, and every other observable is unchanged. The
+price is the host reduction (`'auto'` resolves to it, and `'solprop'` is refused), the
+input state held for the subtraction, and the masks, `n_windows * n_band * n^2` doubles
+({func}`pnps.memory.memory_budget` counts all three). Against adaptive quadrature of an analytic compact
 field it agrees to $10^{-15}$, and references that sample the momentum plane 4, 8 and 16
 times more finely, by zero-padding $N$ in real space, converge onto it
 (`tests/test_exact_windows.py`; `examples/window_accuracy.py` makes the comparison on any

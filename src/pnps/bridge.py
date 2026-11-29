@@ -70,6 +70,7 @@ from solprop.translate.problem import PropagationProblem
 from solprop.translate.routes import transverse_of
 
 from pnps.absorber import band_edges
+from pnps.exact_windows import ExactWindows
 from pnps.exceptions import ConfigError, EngineError, GridRuleError
 from pnps.geometry import signal_half_plane
 from pnps.kernels import size_thread_pool
@@ -82,7 +83,7 @@ from pnps.materials import (
 from pnps.observables import Observation
 from pnps.pulse import energy_prefactor
 from pnps.reduce_numba import Reducer
-from pnps.reference import OperatorTables, configured_tables
+from pnps.reference import OperatorTables, apply_linear, configured_tables
 from pnps.setup import Setup
 from pnps.statistics import (
     StatisticsScale,
@@ -202,6 +203,12 @@ class Bridge:
     identity : str
         A digest of the configuration, which with a delay names an input in
         solprop's record in place of a SHA-256 of its bytes.
+    exact : ExactWindows or None
+        With ``Config.exact_windows``, the windows' exact hard-disc masks, which
+        replace the rendered windows' spectra on the band; None otherwise.
+    tables : OperatorTables or None
+        With ``Config.exact_windows``, the configured operator, which carries the
+        input to each plane for the subtraction; None otherwise.
     """
 
     setup: Setup
@@ -225,6 +232,8 @@ class Bridge:
     scale: StatisticsScale | None
     metadata: Mapping[str, object]
     identity: str
+    exact: ExactWindows | None = None
+    tables: OperatorTables | None = None
 
     @property
     def backend(self) -> Backend:
@@ -373,6 +382,9 @@ class Bridge:
             raise EngineError("a solprop-reduction bridge was built without its spec")
         observed: list[tuple[float, Observation]] = []
         want_field = self.reduction == "host" or self.reducer.edge_diagnostic
+        # The exact windows integrate the nonlinear part, the field less the input
+        # carried by the linear operator: the input is held for the subtraction.
+        e0 = field0.copy() if self.exact is not None else None
 
         def reduce(z: float, plane: SavedPlane) -> None:
             """Reduce the plane to its observables and check the energy.
@@ -390,7 +402,13 @@ class Bridge:
                 If the energy has grown since the first plane.
             """
             if self.reduction == "host":
-                obs = self.reducer.reduce(_field_of(plane).reshape(n, n, nt))
+                field = _field_of(plane).reshape(n, n, nt)
+                obs = self.reducer.reduce(field)
+                if self.exact is not None:
+                    assert e0 is not None and self.tables is not None  # built so
+                    obs = _exact_windows(
+                        obs, self.exact, field - apply_linear(e0, self.tables, z)
+                    )
             else:
                 assert self.scale is not None  # checked above
                 edge = (
@@ -648,6 +666,14 @@ def _resolve_reduction(choice: str, setup: Setup) -> Reduction:
     ConfigError
         For an unknown choice.
     """
+    if setup.cfg.exact_windows:
+        if choice == "solprop":
+            raise ConfigError(
+                "exact_windows needs reduction='host' (or 'auto'): the exact hard "
+                "discs integrate the nonlinear part of each plane on the host"
+            )
+        if choice == "auto":
+            return "host"
     match choice:
         case "host" | "solprop":
             return choice
@@ -1048,7 +1074,44 @@ def build_bridge(  # noqa: PLR0913 - the setup, schedule and engine overrides, a
         ),
         metadata=metadata,
         identity=hashlib.sha256(repr(cfg).encode()).hexdigest()[:16],
+        exact=(
+            ExactWindows(sgrid, tgrid.omega, t.tables.k2, setup.windows)
+            if cfg.exact_windows
+            else None
+        ),
+        tables=t.tables if cfg.exact_windows else None,
     )
+
+
+def _exact_windows(
+    obs: Observation,
+    exact: ExactWindows,
+    nonlinear: Complex[np.ndarray, "n_y n_x n_omega"],
+) -> Observation:
+    """Replace a plane's windowed spectra on the band by the exact hard discs'.
+
+    Parameters
+    ----------
+    obs : Observation
+        The plane's observables through the rendered windows.
+    exact : ExactWindows
+        The windows' exact masks.
+    nonlinear : numpy.ndarray
+        The plane's nonlinear part, ``(n, n, nt)``.
+
+    Returns
+    -------
+    Observation
+        ``obs`` with ``i_omega_win`` and ``i_omega_reimaged`` exact on the band
+        (off it nothing propagates and both are zero).
+    """
+    energy, axis = exact.reduce(nonlinear)
+    win, reimaged = obs.i_omega_win.copy(), obs.i_omega_reimaged.copy()
+    win[:, exact.bins], reimaged[:, exact.bins] = (
+        energy[:, exact.bins],
+        axis[:, exact.bins],
+    )
+    return obs._replace(i_omega_win=win, i_omega_reimaged=reimaged)
 
 
 def bridge_tables(bridge: Bridge) -> OperatorTables:
