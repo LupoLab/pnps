@@ -90,7 +90,10 @@ def test_the_disc_integrals_are_exact_for_a_compact_field(grid, lam):
     radius, centre = 5.3 * dk, (-1.6 * dk, 0.7 * dk)
     state, _ = _gaussian_state(grid, omega, field_centre, sigma)
     window = _window(omega[0], radius, centre)
-    energy, axis = exact_window_spectra(state, grid, omega, k2, (window,))
+    energy, axis = exact_window_spectra(
+        state, grid, omega, k2, (window,), support_tolerance=0.0
+    )
+    cut_energy, cut_axis = exact_window_spectra(state, grid, omega, k2, (window,))
 
     def gauss(kx, ky):
         return np.exp(
@@ -116,6 +119,10 @@ def test_the_disc_integrals_are_exact_for_a_compact_field(grid, lam):
     # field, and departs by 1e-9: the method is exact for what the grid represents.
     assert_allclose(energy[0, 0], want_energy / dk**2, rtol=1e-13)
     assert_allclose(axis[0, 0], amplitude * closure, rtol=1e-13)
+    # Cut to the support at the default tolerance, 1e-20 of the energy, the integrals
+    # move by about its square root.
+    assert_allclose(cut_energy, energy, rtol=1e-9)
+    assert_allclose(cut_axis, axis, rtol=1e-9)
 
 
 def test_only_the_asked_bins_are_integrated(grid):
