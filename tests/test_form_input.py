@@ -9,9 +9,10 @@ import pytest
 from numpy.testing import assert_allclose
 
 from pnps.beams import beamlets_from_fields, build_beamlet_fields, tanh_apod_default
-from pnps.form_input import beamlet_diagnostics, form_input
+from pnps.exceptions import InstrumentError
+from pnps.form_input import ARMS, beamlet_diagnostics, form_arm, form_input
 from pnps.setup import build_setup
-from tests.helpers import medium, tiny_config
+from tests.helpers import medium, sd_config, tiny_config
 
 
 def _reference_input(setup, tau):
@@ -84,3 +85,40 @@ def test_former_input_is_dark_off_the_positive_band(tiny_setup):
     off_band = ~tiny_setup.tgrid.sidx
     assert np.all(e[:, :, off_band] == 0.0)
     assert np.all(e[:, :, tiny_setup.tgrid.omega <= 0] == 0.0)
+
+
+def test_former_forms_any_subset_of_the_arms(tiny_setup):
+    former, tau = tiny_setup.former, 2e-15
+    whole = form_input(former, tau)
+    assert np.array_equal(form_input(former, tau, arms=ARMS), whole)
+    # The former is linear in the arms: the single arms sum to the whole input to
+    # rounding of its largest element.
+    singles = sum(form_input(former, tau, arms=(arm,)) for arm in ARMS)
+    assert_allclose(singles, whole, rtol=0, atol=1e-14 * np.abs(whole).max())
+    # The gates carry no delay; the test arm alone is its zero-delay self, delayed.
+    gates = form_input(former, tau, arms=("gate1", "gate2"))
+    assert np.array_equal(gates, form_input(former, 0.0, arms=("gate2", "gate1")))
+    phase = np.exp(1j * former.omega * tau)
+    assert_allclose(
+        form_input(former, tau, arms=("test",)),
+        form_arm(former, "test") * phase,
+        rtol=0,
+        atol=1e-14 * np.abs(whole).max(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("arms", "match"),
+    [((), "empty"), (("gate3",), "among"), (("gate1", "probe"), "among")],
+)
+def test_former_refuses_an_unknown_subset(tiny_setup, arms, match):
+    with pytest.raises(InstrumentError, match=match):
+        form_input(tiny_setup.former, 0.0, arms=arms)
+
+
+def test_former_refuses_an_arm_the_layout_lacks():
+    former = build_setup(sd_config()).former
+    with pytest.raises(InstrumentError, match="'gate2'"):
+        form_input(former, 0.0, arms=("gate1", "gate2"))
+    with pytest.raises(InstrumentError, match="'gate2'"):
+        form_arm(former, "gate2")

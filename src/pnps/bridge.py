@@ -270,6 +270,7 @@ class Bridge:
         visitor: Callable[[float, Complex[np.ndarray, "n_y n_x n_omega"]], None],
         *,
         tau: float | None = None,
+        arms: Sequence[str] | None = None,
     ) -> None:
         """Propagate one input state and hand the field at every position to a callback.
 
@@ -287,6 +288,11 @@ class Bridge:
         tau : float or None, optional
             The delay ``field0`` was formed for, which names the input in solprop's
             record instead of a digest of its bytes; None digests it.
+        arms : sequence of str or None, optional
+            The arms ``field0`` was formed with (:func:`pnps.form_input.form_input`),
+            when not all of them: they complete the input's name, so that inputs of
+            one delay with different arms are told apart in solprop's record. Only
+            used with ``tau``.
 
         Raises
         ------
@@ -317,7 +323,7 @@ class Bridge:
 
         inputs = [field0]
         del field0
-        self._run(inputs, receive, tau=tau)
+        self._run(inputs, receive, tau=tau, arms=arms)
 
     def march(
         self,
@@ -541,6 +547,7 @@ class Bridge:
         receive: Callable[[float, SavedPlane], None],
         *,
         tau: float | None,
+        arms: Sequence[str] | None = None,
     ) -> None:
         """Run one input on the runner, handing each save position's plane on.
 
@@ -556,6 +563,9 @@ class Bridge:
             own, valid until ``receive`` returns.
         tau : float or None
             The delay, naming the input in solprop's record; None digests it.
+        arms : sequence of str or None, optional
+            The arms the input was formed with, which complete its name; None for
+            all of them.
 
         Raises
         ------
@@ -592,13 +602,21 @@ class Bridge:
                 return
             receive(z, plane)
 
+        # The input's name in solprop's record: a scan's cache and resume trust it, so
+        # a subset of the arms is named as such.
+        configuration: dict[str, object] | None = None
+        identity: str | None = None
+        if tau is not None:
+            configuration = {"delay": float(tau)}
+            identity = f"pnps {self.identity}, delay {float(tau)!r} s"
+            if arms is not None:
+                configuration["arms"] = "+".join(arms)
+                identity += f", arms {configuration['arms']}"
         self.runner.run(
             inputs.pop(),
             output=CallbackOutput(save),
-            configuration=None if tau is None else {"delay": float(tau)},
-            input_identity=None
-            if tau is None
-            else f"pnps {self.identity}, delay {float(tau)!r} s",
+            configuration=configuration,
+            input_identity=identity,
             progress="none",
         )
 

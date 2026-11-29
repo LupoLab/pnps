@@ -54,3 +54,15 @@ that scans it in shards ({doc}`clusters`).
 ```{literalinclude} ../examples/runs/scan.sbatch
 :language: bash
 ```
+
+## A transient-grating separation
+
+The FROG2 campaign's common instrument as a separation run file, for `pnps separate`
+({doc}`separation`): the `Iω_win*` traces of its file hold the transient-grating field
+alone, beside the whole nonlinear field's and the remainder's. The same Slurm script
+runs it with `pnps separate` in place of `pnps scan`, given about 100 GB of host memory
+per task.
+
+```{literalinclude} ../examples/runs/frog2_tg_separation.toml
+:language: toml
+```

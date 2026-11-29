@@ -6,9 +6,12 @@
 
 ``pnps scan RUN.toml`` runs the scan a run file (:mod:`pnps.runfile`) describes, or one
 shard of it with ``--shard I/N`` (delay indices ``I::N``), resuming any point already
-written. ``pnps merge RUN.toml --shards N`` folds the ``N`` shard files into the
-collected file. ``pnps budget RUN.toml`` prints the run's memory before it is launched
-(:func:`pnps.memory.memory_budget`). ``python -m pnps`` is the same command.
+written. ``pnps separate RUN.toml`` runs the transient-grating separation of the same
+scan (:func:`pnps.scan.run_separation_scan`), with the same options; give it a run file
+with a scan name of its own. ``pnps merge RUN.toml --shards N`` folds the ``N`` shard
+files into the collected file. ``pnps budget RUN.toml`` prints the run's memory before
+it is launched (:func:`pnps.memory.memory_budget`). ``python -m pnps`` is the same
+command.
 
 On a Slurm cluster, one shard per array task::
 
@@ -28,7 +31,7 @@ from pnps.exceptions import PnpsError, ScanError
 from pnps.io_h5 import merge_shards
 from pnps.memory import memory_budget
 from pnps.runfile import load_run
-from pnps.scan import run_scan
+from pnps.scan import run_scan, run_separation_scan
 from pnps.setup import build_setup
 
 __all__ = ["main"]
@@ -67,7 +70,7 @@ def _parser() -> argparse.ArgumentParser:
     Returns
     -------
     argparse.ArgumentParser
-        The ``scan``, ``merge`` and ``budget`` subcommands.
+        The ``scan``, ``separate``, ``merge`` and ``budget`` subcommands.
     """
     parser = argparse.ArgumentParser(
         prog="pnps", description="Run, merge and budget PNPS trace scans."
@@ -81,6 +84,16 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument(
         "--recompute", action="store_true", help="recompute points already written"
     )
+    separate = commands.add_parser(
+        "separate", help="separate the transient grating, or one shard of it"
+    )
+    separate.add_argument("run", help="the run file (TOML)")
+    separate.add_argument("--shard", type=_shard, help="compute delay indices I::N")
+    separate.add_argument("--indices", type=int, nargs="+", help="only these delays")
+    separate.add_argument("--backend", help="override the run file's solprop backend")
+    separate.add_argument(
+        "--recompute", action="store_true", help="recompute points already written"
+    )
     merge = commands.add_parser("merge", help="fold the shard files together")
     merge.add_argument("run", help="the run file (TOML)")
     merge.add_argument("--shards", type=int, required=True, help="how many shards")
@@ -91,7 +104,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _scan(args: argparse.Namespace) -> int:
-    """Run the ``scan`` subcommand.
+    """Run the ``scan`` or the ``separate`` subcommand.
 
     Parameters
     ----------
@@ -105,7 +118,8 @@ def _scan(args: argparse.Namespace) -> int:
     """
     run = load_run(args.run)
     run.out_dir.mkdir(parents=True, exist_ok=True)
-    path = run_scan(
+    driver = run_separation_scan if args.command == "separate" else run_scan
+    path = driver(
         run.config,
         run.scan.taus,
         run.scan.name,
@@ -197,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(name)s %(message)s", stream=sys.stderr
     )
-    commands = {"scan": _scan, "merge": _merge, "budget": _budget}
+    commands = {"scan": _scan, "separate": _scan, "merge": _merge, "budget": _budget}
     try:
         return commands[args.command](args)
     except PnpsError as error:
