@@ -44,13 +44,13 @@ share of ``|N|^2`` in the outer part of the box, the measure of how well the sup
 condition holds.
 """
 
-import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from jaxtyping import Complex, Float, Int
 from scipy.constants import c
 from scipy.special import j1
+from solprop.backends import thread_budget
 
 from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
@@ -254,9 +254,13 @@ def exact_window_spectra(
     return ExactWindows(sgrid, omega, k2, windows, bins).reduce(nonlinear)
 
 
-def _workers() -> int | None:
-    """Return the CPUs this process may use (None lets the pool choose)."""
-    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+def _workers() -> int:
+    """Return the threads this process may run: solprop's budget.
+
+    Not the calling thread's affinity: with ``OMP_PROC_BIND`` set, importing solprop's
+    native backend binds the main thread to one CPU, which solprop's budget undoes.
+    """
+    return thread_budget().threads
 
 
 def _disc_masks(
