@@ -31,6 +31,11 @@ with ``n_l`` its real-space samples. Integrals of such a series over a disc are 
   half the box in each direction; then ``int_disc eta |N|^2 d^2k = sum_Dx A(Dx)
   W(Dx)``.
 
+Both sums are linear in the momentum-grid samples (of ``N``, and of ``eta |N|^2``), so
+each is a fixed weight on the grid, one per window and frequency: the disc's indicator
+interpolated by the grid's own kernel. :class:`ExactWindows` builds these weights once
+and applies them to any number of planes at the cost of a grid sum.
+
 The admittance ``eta`` (:mod:`pnps.flux`) is smooth across a window, so multiplying by
 it keeps the support compact. Both results are returned in the units of the grid sums of
 :func:`pnps.extraction.extract_observables` (an integral over ``d^2k`` divided by the
@@ -51,7 +56,7 @@ from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
 from pnps.grids import SpaceGrid
 
-__all__ = ["disc_transform", "exact_window_spectra", "wrap_share"]
+__all__ = ["ExactWindows", "disc_transform", "exact_window_spectra", "wrap_share"]
 
 
 def disc_transform(
@@ -90,25 +95,25 @@ def disc_transform(
     return np.asarray(profile * np.exp(-1j * (centre[0] * rx + centre[1] * ry)))
 
 
-def exact_window_spectra(  # noqa: PLR0913 - the field, its grids and medium, the windows, two options
-    nonlinear: Complex[np.ndarray, "n_y n_x n_omega"],
-    sgrid: SpaceGrid,
-    omega: Float[np.ndarray, " n_omega"],
-    k2: Complex[np.ndarray, " n_omega"],
-    windows: tuple[WindowSpec, ...],
-    bins: Int[np.ndarray, " n_bins"] | None = None,
-    *,
-    support_tolerance: float = 1e-20,
-) -> tuple[
-    Float[np.ndarray, "n_windows n_omega"], Float[np.ndarray, "n_windows n_omega"]
-]:
-    """Integrate a compact field over each window's exact hard disc.
+class ExactWindows:
+    """The exact hard-disc weights of a set of windows on the run's momentum grid.
+
+    Both sums of the module's introduction are fixed linear functionals of the
+    momentum-grid samples. Writing the lag sum of the energy back in momentum,
+    ``sum_Dx A(Dx) W(Dx) = sum_k eta |N(k)|^2 M(k)`` with ``M = ifft2(W)`` over the
+    box's lags: the weight ``M`` is the disc's indicator interpolated by the grid's own
+    (Dirichlet) kernel, and the on-axis amplitude is ``sum_k N(k) M(k)`` with the phase
+    that centres it. So a window's exact hard disc is a mask, one per window and
+    frequency, built once and applied to every plane at the cost of a grid sum, like
+    any other rendering. Unlike the others it is not compact: its tails reach every
+    bin, which is why it is exact only for a field of compact real-space support, the
+    nonlinear part ``N`` and not the whole state with its input arms.
+
+    The masks take ``n_bins * n_windows * n^2`` doubles: 6 GB for six windows over
+    the 216 bins of 190 to 400 nm on the 768 x 768 production grid.
 
     Parameters
     ----------
-    nonlinear : numpy.ndarray
-        The nonlinear part of the state, ``(n, n, nt)``: zero at the input arms, and
-        of compact real-space support (:func:`wrap_share`).
     sgrid : SpaceGrid
         The transverse grid.
     omega : numpy.ndarray
@@ -122,76 +127,156 @@ def exact_window_spectra(  # noqa: PLR0913 - the field, its grids and medium, th
     bins : numpy.ndarray or None, optional
         The frequency bins to integrate; None takes every positive frequency on the
         band. The others are returned as zero.
-    support_tolerance : float, optional
-        The share of each sum's energy that may be left out by cutting it to the
-        field's support: the integrals then move by about its square root (1e-10 by
-        default, far below any rendering error). Zero keeps every sample.
+    """
+
+    def __init__(
+        self,
+        sgrid: SpaceGrid,
+        omega: Float[np.ndarray, " n_omega"],
+        k2: Complex[np.ndarray, " n_omega"],
+        windows: tuple[WindowSpec, ...],
+        bins: Int[np.ndarray, " n_bins"] | None = None,
+    ) -> None:
+        if bins is None:
+            bins = np.flatnonzero((omega > 0.0) & (np.real(k2) > 0.0))
+        self.bins = np.asarray(bins, dtype=int)
+        self._n, self._nt = sgrid.n, len(omega)
+        self._omega = np.asarray(omega, dtype=float)
+        self._k2 = np.asarray(k2, dtype=complex)
+        self._kperp2 = sgrid.kx[:, None] ** 2 + sgrid.kx[None, :] ** 2
+        n = self._n
+        # The phase (-1)^(i + j) moves the box's lag origin to its centre (index n/2),
+        # where the instrument places its beams.
+        self._sign = (-1.0) ** (np.arange(n)[:, None] + np.arange(n)[None, :])
+        self.masks = np.empty((len(self.bins), len(windows), n, n))
+
+        def _build(i: int) -> None:
+            """Fill one bin's masks."""
+            self.masks[i] = _disc_masks(
+                sgrid, float(self._omega[self.bins[i]]), windows
+            )
+
+        with ThreadPoolExecutor(max_workers=_workers()) as pool:
+            list(pool.map(_build, range(len(self.bins))))
+
+    def reduce(
+        self, nonlinear: Complex[np.ndarray, "n_y n_x n_omega"]
+    ) -> tuple[
+        Float[np.ndarray, "n_windows n_omega"], Float[np.ndarray, "n_windows n_omega"]
+    ]:
+        """Integrate one plane's nonlinear field over each window's hard disc.
+
+        Parameters
+        ----------
+        nonlinear : numpy.ndarray
+            The nonlinear part of the state, ``(n, n, nt)``: zero at the input arms,
+            and of compact real-space support (:func:`wrap_share`).
+
+        Returns
+        -------
+        tuple of numpy.ndarray
+            ``(i_omega_win, i_omega_reimaged)``, each ``(n_windows, nt)``: the
+            collected flux and the on-axis spectrum paired with its magnetic closure,
+            as :func:`pnps.extraction.extract_observables` defines them, in its units.
+        """
+        n_windows = self.masks.shape[1]
+        energy = np.zeros((n_windows, self._nt))
+        axis = np.zeros((n_windows, self._nt))
+        n2 = self._n**2
+
+        def _integrate(i: int) -> None:
+            """Fill one frequency bin's column of both results."""
+            b = int(self.bins[i])
+            om = float(self._omega[b])
+            y = axial_admittance(
+                self._k2[b : b + 1], self._kperp2[:, :, None], np.array([om])
+            )[:, :, 0]
+            field = nonlinear[:, :, b]
+            centred = self._sign * field
+            magnetic = np.conj(y) * centred
+            # One real product for the five real sums: the flux density and the real
+            # and imaginary parts of the amplitude and of its magnetic closure.
+            columns = np.stack(
+                (
+                    np.real(y) * np.abs(field) ** 2,
+                    centred.real, centred.imag, magnetic.real, magnetic.imag,
+                ),
+                axis=-1,
+            ).reshape(n2, 5)  # fmt: skip
+            sums = self.masks[i].reshape(n_windows, n2) @ columns
+            energy[:, b] = sums[:, 0]
+            amplitude = (sums[:, 1] + 1j * sums[:, 2]) / n2
+            closure = (sums[:, 3] + 1j * sums[:, 4]) / n2
+            axis[:, b] = np.real(amplitude * np.conj(closure))
+
+        with ThreadPoolExecutor(max_workers=_workers()) as pool:
+            list(pool.map(_integrate, range(len(self.bins))))
+        return energy, axis
+
+
+def exact_window_spectra(
+    nonlinear: Complex[np.ndarray, "n_y n_x n_omega"],
+    sgrid: SpaceGrid,
+    omega: Float[np.ndarray, " n_omega"],
+    k2: Complex[np.ndarray, " n_omega"],
+    windows: tuple[WindowSpec, ...],
+    bins: Int[np.ndarray, " n_bins"] | None = None,
+) -> tuple[
+    Float[np.ndarray, "n_windows n_omega"], Float[np.ndarray, "n_windows n_omega"]
+]:
+    """Integrate a compact field over each window's exact hard disc, once.
+
+    The one-plane form of :class:`ExactWindows`, which builds the masks and applies
+    them; build an :class:`ExactWindows` to reduce several planes with one set.
+
+    Parameters
+    ----------
+    nonlinear : numpy.ndarray
+        The nonlinear part of the state, ``(n, n, nt)``: zero at the input arms, and
+        of compact real-space support (:func:`wrap_share`).
+    sgrid : SpaceGrid
+        The transverse grid.
+    omega : numpy.ndarray
+        Absolute angular frequency, FFT-ordered, ``(nt,)``, rad/s.
+    k2 : numpy.ndarray
+        The material wavenumber squared, ``(nt,)``, complex, rad^2/m^2.
+    windows : tuple of WindowSpec
+        The collection windows.
+    bins : numpy.ndarray or None, optional
+        The frequency bins to integrate; None takes every positive frequency on the
+        band.
 
     Returns
     -------
     tuple of numpy.ndarray
-        ``(i_omega_win, i_omega_reimaged)``, each ``(n_windows, nt)``: the collected
-        flux and the on-axis spectrum paired with its magnetic closure, as
-        :func:`pnps.extraction.extract_observables` defines them, in its units.
+        ``(i_omega_win, i_omega_reimaged)``, each ``(n_windows, nt)``.
     """
-    kx = sgrid.kx
-    kperp2 = kx[:, None] ** 2 + kx[None, :] ** 2
-    if bins is None:
-        bins = np.flatnonzero((omega > 0.0) & (np.real(k2) > 0.0))
-    energy = np.zeros((len(windows), len(omega)))
-    axis = np.zeros((len(windows), len(omega)))
-
-    def _integrate(b: int) -> None:
-        """Fill one frequency bin's column of both results."""
-        om = float(omega[b])
-        y = axial_admittance(np.array([k2[b]]), kperp2[:, :, None], np.array([om]))[
-            :, :, 0
-        ]
-        energy[:, b], axis[:, b] = _bin_integrals(
-            nonlinear[:, :, b], y, om, sgrid, windows, support_tolerance
-        )
-
-    # The bins are independent, and the transforms and Bessel functions release the
-    # interpreter's lock, so the bins run on threads, each writing its own column.
-    workers = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        list(pool.map(_integrate, [int(b) for b in bins]))
-    return energy, axis
+    return ExactWindows(sgrid, omega, k2, windows, bins).reduce(nonlinear)
 
 
-def _bin_integrals(
-    field: Complex[np.ndarray, "n n"],
-    y: Complex[np.ndarray, "n n"],
-    om: float,
-    sgrid: SpaceGrid,
-    windows: tuple[WindowSpec, ...],
-    support_tolerance: float,
-) -> tuple[Float[np.ndarray, " n_windows"], Float[np.ndarray, " n_windows"]]:
-    """Return one frequency bin's collected energy and on-axis spectrum per window."""
+def _workers() -> int | None:
+    """Return the CPUs this process may use (None lets the pool choose)."""
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+
+
+def _disc_masks(
+    sgrid: SpaceGrid, om: float, windows: tuple[WindowSpec, ...]
+) -> Float[np.ndarray, "n_windows n n"]:
+    """Return each window's exact hard-disc weight on the momentum grid at ``om``.
+
+    The disc's transform ``W`` on the box's lags (``-n/2`` to ``n/2 - 1`` samples,
+    centred), taken back to momentum. Its imaginary part comes only from the lag
+    ``-n/2``, which has no partner at ``+n/2``, and meets only a field at the box's
+    edge; it is dropped.
+    """
     n, dx = sgrid.n, sgrid.delta_x
     dk = float(sgrid.kx[1] - sgrid.kx[0])
-    energy = np.zeros(len(windows))
-    axis = np.zeros(len(windows))
-    if not np.any(field):
-        return energy, axis
-    # The autocorrelation, shifted to put lag zero at index n/2, and the real-space
-    # samples and their magnetic closure, centred on the grid's centre (index n/2), each
-    # cut to the square that holds all but support_tolerance of its energy.
-    lags, autocorrelation = _cut(
-        np.fft.fftshift(np.fft.ifft2(np.real(y) * np.abs(field) ** 2)),
-        dx,
-        support_tolerance,
-    )
-    # The samples are centred already: the instrument places its beams at n/2.
-    samples = np.fft.ifft2(field)
-    closure = np.fft.ifft2(np.conj(y) * field)
-    half = max(
-        _support(np.abs(samples) ** 2, support_tolerance),
-        _support(np.abs(closure) ** 2, support_tolerance),
-    )
-    pos, cut = _offsets(n, half, dx)
-    samples, closure = samples[cut, cut], closure[cut, cut]
-    phases: dict[tuple[float, float], tuple[np.ndarray, np.ndarray]] = {}
+    lags = (np.arange(n) - n // 2) * dx
+    # |lag| along each axis indexes the jinc, evaluated once on a quadrant.
+    fold = np.abs(np.arange(n) - n // 2)
+    quadrant = np.arange(n // 2 + 1) * dx
+    masks = np.empty((len(windows), n, n))
+    phases: dict[tuple[float, float], np.ndarray] = {}
     for iw, w in enumerate(windows):
         mapped = (
             om
@@ -201,64 +286,15 @@ def _bin_integrals(
         scale = mapped / (c * w.zmask)
         radius = w.holediam / 2 * scale
         centre = (w.holex * scale, w.holey * scale)
-        # Windows that share a centre (holes in one mask) share the phase factors.
+        # Windows that share a centre (holes in one mask) share the phase factor; rows
+        # are y, columns x.
         if centre not in phases:
-            phases[centre] = (
-                np.exp(-1j * (centre[0] * lags[None, :] + centre[1] * lags[:, None])),
-                np.exp(-1j * (centre[0] * pos[None, :] + centre[1] * pos[:, None])),
+            phases[centre] = np.exp(
+                -1j * (centre[0] * lags[None, :] + centre[1] * lags[:, None])
             )
-        phase_lag, phase_pos = phases[centre]
-        # |M(k)|^2 = sum_l A_l exp(-i k lag_l): its disc integral weights each lag by
-        # the transform at that lag (rows are y, columns x).
-        w_lag = _jinc(radius, lags) * phase_lag
-        energy[iw] = float(np.real(np.sum(autocorrelation * w_lag))) / dk**2
-        # N(k) exp(i k x_c) = sum_l n_l exp(-i k (x_l - x_c)), with x_l - x_c the
-        # position from the centre.
-        w_pos = _jinc(radius, pos) * phase_pos
-        amplitude = np.sum(samples * w_pos) / (dk**2 * n**2)
-        magnetic = np.sum(closure * w_pos) / (dk**2 * n**2)
-        axis[iw] = float(np.real(amplitude * np.conj(magnetic)))
-    return energy, axis
-
-
-def _support(power: Float[np.ndarray, "n n"], tolerance: float) -> int:
-    """Return the half-width of the centred square that holds all but a trace of power.
-
-    The smallest ``h`` with at most ``tolerance`` of the power farther
-    than ``h`` samples from the centre (index ``n/2``) in either direction; zero for no
-    power.
-    """
-    n = power.shape[0]
-    total = float(power.sum())
-    if total == 0.0:
-        return 0
-    offset = np.abs(np.arange(n) - n // 2)
-    distance = np.maximum(offset[:, None], offset[None, :])
-    ring = np.bincount(distance.ravel(), weights=power.ravel())
-    # The power beyond each distance, summed from the edge inwards so that the last
-    # entry is exactly zero and the condition always holds somewhere.
-    beyond = np.append(np.cumsum(ring[::-1])[::-1][1:], 0.0)
-    return int(np.argmax(beyond <= tolerance * total))
-
-
-def _cut(
-    centred: Complex[np.ndarray, "n n"], dx: float, tolerance: float
-) -> tuple[Float[np.ndarray, " m"], Complex[np.ndarray, "m m"]]:
-    """Cut a centred array to its support, with the displacements it spans, m."""
-    half = _support(np.abs(centred) ** 2, tolerance)
-    offsets, cut = _offsets(centred.shape[0], half, dx)
-    return offsets, centred[cut, cut]
-
-
-def _offsets(n: int, half: int, dx: float) -> tuple[Float[np.ndarray, " m"], slice]:
-    """Return the displacements, m, and the slice of a centred square of ``half``.
-
-    A square as wide as the grid is the whole grid, whose displacements run from
-    ``-n/2`` to ``n/2 - 1`` samples.
-    """
-    if 2 * half + 1 >= n:
-        return (np.arange(n) - n // 2) * dx, slice(0, n)
-    return np.arange(-half, half + 1) * dx, slice(n // 2 - half, n // 2 + half + 1)
+        transform = _jinc(radius, quadrant)[np.ix_(fold, fold)] * phases[centre]
+        masks[iw] = np.real(np.fft.ifft2(np.fft.ifftshift(transform))) / dk**2
+    return masks
 
 
 def _jinc(radius: float, offsets: Float[np.ndarray, " m"]) -> Float[np.ndarray, "m m"]:

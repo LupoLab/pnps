@@ -14,7 +14,12 @@ from scipy.integrate import dblquad
 
 from pnps.beams import chromatic_mask
 from pnps.bridge import bridge_tables, build_bridge
-from pnps.exact_windows import disc_transform, exact_window_spectra, wrap_share
+from pnps.exact_windows import (
+    ExactWindows,
+    disc_transform,
+    exact_window_spectra,
+    wrap_share,
+)
 from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
 from pnps.grids import space_grid
@@ -90,10 +95,7 @@ def test_the_disc_integrals_are_exact_for_a_compact_field(grid, lam):
     radius, centre = 5.3 * dk, (-1.6 * dk, 0.7 * dk)
     state, _ = _gaussian_state(grid, omega, field_centre, sigma)
     window = _window(omega[0], radius, centre)
-    energy, axis = exact_window_spectra(
-        state, grid, omega, k2, (window,), support_tolerance=0.0
-    )
-    cut_energy, cut_axis = exact_window_spectra(state, grid, omega, k2, (window,))
+    energy, axis = exact_window_spectra(state, grid, omega, k2, (window,))
 
     def gauss(kx, ky):
         return np.exp(
@@ -119,10 +121,24 @@ def test_the_disc_integrals_are_exact_for_a_compact_field(grid, lam):
     # field, and departs by 1e-9: the method is exact for what the grid represents.
     assert_allclose(energy[0, 0], want_energy / dk**2, rtol=1e-13)
     assert_allclose(axis[0, 0], amplitude * closure, rtol=1e-13)
-    # Cut to the support at the default tolerance, 1e-20 of the energy, the integrals
-    # move by about its square root.
-    assert_allclose(cut_energy, energy, rtol=1e-9)
-    assert_allclose(cut_axis, axis, rtol=1e-9)
+
+
+def test_one_set_of_masks_reduces_every_plane(grid):
+    # The masks depend on the grid and the windows only: built once, they give each
+    # plane what a fresh build gives it.
+    omega = np.array([4e15, 5e15])
+    k2 = (N_GLASS * omega / c) ** 2 + 0j
+    dk = float(grid.kx[1] - grid.kx[0])
+    windows = (_window(omega[0], 4.4 * dk, (dk, 0.3 * dk)),)
+    exact = ExactWindows(grid, omega, k2, windows)
+    assert exact.masks.shape == (2, 1, grid.n, grid.n)
+    for field_centre in [(0.0, 0.0), (2 * dk, -dk)]:
+        state, _ = _gaussian_state(grid, omega, field_centre, 4 * dk)
+        state[:, :, 1] = state[:, :, 0]
+        got = exact.reduce(state)
+        want = exact_window_spectra(state, grid, omega, k2, windows)
+        for g, w in zip(got, want, strict=True):
+            assert_allclose(g, w, rtol=1e-15)
 
 
 def test_only_the_asked_bins_are_integrated(grid):
@@ -256,10 +272,12 @@ def test_concentric_windows_are_each_their_own_disc(grid):
     small = _window(omega[0], 3.1 * dk, (0.4 * dk, 0.0))
     large = replace(small, holediam=2 * small.holediam)
     together = exact_window_spectra(state, grid, omega, k2, (small, large))
+    # Equal to the rounding of the matrix product, which sums in a different order for
+    # one row than for two.
     for iw, window in enumerate((small, large)):
         alone = exact_window_spectra(state, grid, omega, k2, (window,))
-        assert_allclose(together[0][iw], alone[0][0], rtol=1e-15)
-        assert_allclose(together[1][iw], alone[1][0], rtol=1e-15)
+        assert_allclose(together[0][iw], alone[0][0], rtol=1e-14)
+        assert_allclose(together[1][iw], alone[1][0], rtol=1e-14)
     assert together[0][1, 0] > together[0][0, 0] > 0.0
 
 

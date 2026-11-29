@@ -48,7 +48,7 @@ from scipy.constants import c
 
 from pnps.beams import chromatic_mask, quadrature_holediam
 from pnps.bridge import Bridge, bridge_tables, build_bridge
-from pnps.exact_windows import exact_window_spectra, wrap_share
+from pnps.exact_windows import ExactWindows, wrap_share
 from pnps.extraction import WindowSpec
 from pnps.flux import axial_admittance
 from pnps.observables import Observation
@@ -184,6 +184,10 @@ class Study:
     bins: np.ndarray
     hard: tuple[WindowSpec, ...]
     pads: tuple[int, ...]
+    exact: ExactWindows
+    #: The positions in ``bins`` at which the padded references are computed (they
+    #: cost a padded transform per bin); the others are recorded as NaN.
+    ref_index: np.ndarray
 
 
 def check_padding_one(study: Study, nonlinear: np.ndarray, obs: Observation) -> float:
@@ -255,15 +259,15 @@ def measure_delay(study: Study, tau: float) -> dict[str, np.ndarray]:
         }
         for pad in study.pads:
             energy, axis = reference_integrals(
-                nonlinear, study.setup, study.tables.k2, study.bins, study.hard, pad
-            )
-            rows[f"ref{pad}_win"], rows[f"ref{pad}_axis"] = energy, axis
+                nonlinear, study.setup, study.tables.k2,
+                study.bins[study.ref_index], study.hard, pad,
+            )  # fmt: skip
+            full = np.full((2, len(study.hard), len(study.bins)), np.nan)
+            full[0][:, study.ref_index], full[1][:, study.ref_index] = energy, axis
+            rows[f"ref{pad}_win"], rows[f"ref{pad}_axis"] = full
         # The exact hard-disc integrals on the run's own grid, and what they cost.
         start = time.perf_counter()
-        energy, axis = exact_window_spectra(
-            nonlinear, study.setup.sgrid, study.setup.tgrid.omega, study.tables.k2,
-            study.setup.windows, study.bins,
-        )  # fmt: skip
+        energy, axis = study.exact.reduce(nonlinear)
         rows["exact_seconds"] = np.array(time.perf_counter() - start)
         rows["exact_win"], rows["exact_axis"] = (
             energy[:, study.bins],
@@ -333,7 +337,9 @@ def report(out: Path, target: float = 3e-5) -> dict[str, Any]:
         for name in ["run", *[f"ref{p}" for p in pads if f"ref{p}" != truth_name]]:
             got = np.array([x[f"{name}_{obs}"] for x in data])
             err = (got - truth) / peak[None, :, :, None]
-            # One gain per frequency (and plane and window), fitted over the delays.
+            # One gain per frequency (and plane and window), fitted over the delays. A
+            # reference computed at a subset of bins is NaN at the others, and the
+            # statistics below skip them.
             gain = np.sum(got * truth, axis=0) / np.maximum(
                 np.sum(truth**2, axis=0), 1e-300
             )
@@ -344,10 +350,10 @@ def report(out: Path, target: float = 3e-5) -> dict[str, Any]:
                     rows.append({
                         "rendering": name, "z_um": float(z[iz] * 1e6),
                         "diam_mm": float(diam[iw] * 1e3),
-                        "max": float(np.max(np.abs(e))),
-                        "rms": float(np.sqrt(np.mean(e**2))),
-                        "max_after_gain": float(np.max(np.abs(r))),
-                        "rms_after_gain": float(np.sqrt(np.mean(r**2))),
+                        "max": float(np.nanmax(np.abs(e))),
+                        "rms": float(np.sqrt(np.nanmean(e**2))),
+                        "max_after_gain": float(np.nanmax(np.abs(r))),
+                        "rms_after_gain": float(np.sqrt(np.nanmean(r**2))),
                     })  # fmt: skip
         print(
             f"\n{obs}: error over the trace peak "
@@ -372,6 +378,10 @@ def main() -> None:
     parser.add_argument("--planes", type=float, nargs="+", help="m")
     parser.add_argument("--report", type=Path, help="summarise a finished study")
     parser.add_argument("--pads", type=int, nargs="*", default=[4, 8])
+    parser.add_argument(
+        "--ref-bins", type=int, default=None,
+        help="compute the padded references at this many evenly spaced bins only",
+    )  # fmt: skip
     parser.add_argument("--h", type=float, default=None, help="step, m (run file's)")
     parser.add_argument("--band", type=float, nargs=2, default=[190e-9, 400e-9])
     parser.add_argument("--backend", default="auto")
@@ -402,7 +412,18 @@ def main() -> None:
         reducer = Reducer(
             tables, setup.sgrid.kx, setup.windows, prefactor, False, setup.signal_region
         )
-        study = Study(setup, b, tables, reducer, bins, hard, tuple(args.pads))
+        start = time.perf_counter()
+        exact = ExactWindows(setup.sgrid, omega, tables.k2, setup.windows, bins)
+        build = time.perf_counter() - start
+        print(f"exact masks built in {build:.1f} s", flush=True)
+        ref_index = (
+            np.arange(len(bins))
+            if args.ref_bins is None
+            else np.unique(np.linspace(0, len(bins) - 1, args.ref_bins).astype(int))
+        )
+        study = Study(
+            setup, b, tables, reducer, bins, hard, tuple(args.pads), exact, ref_index
+        )
         for tau in args.taus:
             start = time.perf_counter()
             arrays: dict[str, Any] = measure_delay(study, tau)
@@ -411,6 +432,7 @@ def main() -> None:
                 tau=tau,
                 h=h,
                 diam=np.array([w.holediam for w in setup.windows]),
+                exact_build_seconds=build,
             )
             path = args.out / f"tau{tau * 1e15:+.2f}fs.npz"
             np.savez(path, **arrays)
