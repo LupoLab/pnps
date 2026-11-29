@@ -151,7 +151,7 @@ Threads are solprop's, set by environment variables before the process starts:
 | `SOLPROP_THREADS` | the process's thread budget: every pool below stays within it |
 | `SOLPROP_NATIVE_THREADS` | the native backend's OpenMP pool |
 | `NUMBA_NUM_THREADS` | the ceiling of numba's pool, which this package's input former and host reducer use |
-| `OMP_PROC_BIND=false` | leave OpenMP threads unpinned on a shared host |
+| `OMP_PROC_BIND`, `OMP_PLACES` | **leave unset**: binding confines the run to one core ({ref}`clusters <omp-binding>`) |
 
 solprop's thread budget (`solprop.backends.thread_budget()`) is the smallest of the
 CPU affinity, the physical cores, the control groups' CPU quota and `SOLPROP_THREADS`.
@@ -162,6 +162,13 @@ barrier. On a Mac whose chip has cores of more than one kind the budget is the c
 the fastest kind (6 on an M5 Max) unless `SOLPROP_THREADS` is set. On a 128 x 128 x 600
 grid, ten steps on an Apple M5 Max took 2.34 s per delay point on those 6
 cores and 1.93 s with `SOLPROP_THREADS=8`, so time your own grid both ways.
+
+Leave OpenMP's thread binding to solprop. Under `OMP_PROC_BIND`, starting the native
+backend binds the main thread to one CPU, and everything that inherits it, numba's pool
+and the march with it, then runs on that CPU: about one core of the allocation, five
+times slower per step at the production shape on 16 cores. pnps restores the thread's
+CPUs when it finds it confined, and warns ({class}`~pnps.exceptions.ThreadBindingWarning`);
+{doc}`clusters` has the measurements and how to check a running job.
 
 The native backend fits itself to the machine (solprop's calibration): the first native
 CPU run with no profile for its machine, build and thread allocation measures how to
