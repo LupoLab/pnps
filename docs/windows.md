@@ -179,6 +179,20 @@ with such a window is refused before it starts
 ({func}`pnps.exact_windows.nyquist_reach`), on either route. The production windows are
 far inside it.
 
+The scan file records what was collected. With exact windows each `window_def*_apod` is
+`"hard"` (`_apod_param` 0, `_weighting` `"quadrature"`), so a reader that rebuilds the
+aperture from these records, as Croak does, builds the disc; `/grid/exact_windows` is 1
+and `/grid/window_field` is `"nonlinear"` (otherwise 0 and `"total"`). The configured
+rendering is kept as `window_def*_configured_apod`, `_configured_apod_param` and
+`_configured_weighting`.
+
+Because $N$ leaves out the input arms, an exact window that overlaps the far field of an
+input hole collects the signal without the transmitted input light a detector there
+would also see. Building such a setup emits a
+{class}`~pnps.exceptions.WindowOverlapWarning`. The input hole at mask-plane position
+$h$ reaches a window at distance `zmask` at $h\,z_\text{mask}/f_\text{foc}$, as a disc
+of diameter `mask_diam` $\cdot z_\text{mask}/f_\text{foc}$.
+
 ## Choosing the renderings
 
 Two independent choices, described in the sections above, and both defaults:

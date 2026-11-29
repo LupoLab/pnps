@@ -122,7 +122,10 @@ file this package writes. The file holds:
 - `/grid/*` — axes and conventions (`ω` FFT-ordered absolute,
   `delay_convention = "gate"`), the input truth (`Eω_re/_im`), the
   vignetted-beamlet truth (below), window definitions including
-  `window_def*_weighting`, `delivered_energy` (the post-hole energy of all
+  `window_def*_weighting` (the collected windows: hard discs on the nonlinear field
+  with exact windows, recorded by `exact_windows` and `window_field`, with the
+  configured rendering as `window_def*_configured_*`; see {doc}`windows`),
+  `delivered_energy` (the post-hole energy of all
   the arms, which is grid-dependent and so belongs in the file), and the
   numerical parameters of the run, including the engine's provenance
   ({data}`pnps.io_h5.ENGINE_KEYS`: the solprop backend and version, the
