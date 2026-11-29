@@ -152,6 +152,15 @@ A pull request is ready to merge when:
   has been agreed.
 - The manual page, docstrings and release-note fragment are present.
 
+## Merging
+
+`main` takes pull requests through GitHub's merge queue. A pull request does not have to
+be up to date with `main`: when it is ready, choose **Merge when ready** (or arm
+auto-merge). The queue then tests it merged onto the current `main`, together with the
+entries ahead of it, and merges it only if CI passes there, so `main` never gets an
+untested combination. Don't update a branch from `main` just to rerun CI; update it only
+to resolve a conflict.
+
 ## Licence
 
 By contributing you agree that your contribution is licensed under the
