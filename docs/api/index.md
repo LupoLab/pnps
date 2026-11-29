@@ -11,7 +11,9 @@ task; the module pages below give every signature.
 | Simulate one delay point | {func}`pnps.simulate.simulate_delay_point` |
 | Scan the delays into a file, sharded and resumable | {func}`pnps.scan.run_scan`, {func}`pnps.io_h5.merge_shards` |
 | Reuse one solprop engine across delays | {func}`pnps.bridge.build_bridge`, {func}`pnps.simulate.run_delay_point` |
-| Certify the step size | {mod}`pnps.calibrate` |
+| Certify the step size | {mod}`pnps.calibrate`, {func}`pnps.calibrate.richardson_table` |
+| Separate what the nonlinearity generated | {func}`pnps.simulate.visit_nonlinear` |
+| Integrate a window's exact hard disc | {func}`pnps.exact_windows.exact_window_spectra` |
 | Measure energy by the axial flux | {mod}`pnps.flux` |
 | Inject a measured or simulated pulse | {func}`pnps.input_pulse.load_input_pulse`, {func}`pnps.input_pulse.centre_pulse`, {func}`pnps.input_pulse.spectral_window` |
 | Size the grids | {func}`pnps.grids.time_grid`, {func}`pnps.grids.space_grid`, {func}`pnps.grids.optimal_spatial_grid` |

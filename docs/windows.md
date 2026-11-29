@@ -127,6 +127,28 @@ instrument's collection holes are hard. `"amplitude"` models a hole whose transm
 really is graded; it is the only weighting a profile that is not antisymmetric about
 the hole edge admits, such as `"planck"` (below).
 
+## Exact hard discs for the generated field
+
+Every rendering of a disc on the momentum grid carries a quadrature error that grows
+as the disc spans fewer bins. For the signal there is a way round it. The field in a
+signal window is the nonlinear part of the state, $N$, everything the Kerr polarisation
+generated ({func}`pnps.simulate.visit_nonlinear`); behind compact input holes no linear
+light reaches the window. $N$ is driven by products of focal fields and is confined near
+the focus, far inside the transverse box, so its spectrum is a finite Fourier series in
+$k$ whose coefficients are its real-space samples. Integrals of such a series over a disc
+are exact sums against the disc's analytic transform,
+$\int_{|k - k_c| \le R} e^{-i k\cdot r}\,d^2k = e^{-i k_c\cdot r}\, 2\pi R J_1(R|r|)/|r|$:
+the on-axis spectrum, linear in $N$, always; the collected energy, quadratic, when the
+autocorrelation of $N$ does not wrap round the box, that is when $N$ fills less than half
+of it ({func}`pnps.exact_windows.wrap_share` measures how well that holds).
+
+{func}`pnps.exact_windows.exact_window_spectra` evaluates both on the run's own grid, in
+the units of the grid's own sums. Against adaptive quadrature of an analytic compact
+field it agrees to $10^{-15}$, and references that sample the momentum plane 4, 8 and 16
+times more finely, by zero-padding $N$ in real space, converge onto it
+(`tests/test_exact_windows.py`; `examples/window_accuracy.py` makes the comparison on any
+run file). It needs the field on the host, with the linearly propagated input subtracted.
+
 ## Choosing the renderings
 
 Two independent choices, described in the sections above, and both defaults:

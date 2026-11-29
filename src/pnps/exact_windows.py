@@ -57,7 +57,7 @@ def disc_transform(
     rx: Float[np.ndarray, "*_"],
     ry: Float[np.ndarray, "*_"],
 ) -> Complex[np.ndarray, "*_"]:
-    """Return the disc's transform ``int_disc exp(-i k . r) d^2k``.
+    """Return the disc's transform, the integral of ``exp(-i k r)`` over the disc.
 
     Parameters
     ----------
