@@ -11,6 +11,10 @@ that includes the guarded branches: evanescent elements, non-positive frequencie
 and the propagating interior.
 """
 
+import os
+import sys
+import types
+
 import numba
 import numpy as np
 import pytest
@@ -19,6 +23,7 @@ from numpy.testing import assert_allclose
 from scipy.constants import c
 
 from pnps.beams import chromatic_mask
+from pnps.exceptions import ThreadBindingWarning
 from pnps.flux import axial_admittance, launch_factor
 from pnps.kernels import (
     APOD_CODES,
@@ -29,6 +34,7 @@ from pnps.kernels import (
     launch_weight,
     mask_plane_radius,
     profile_weight,
+    release_main_thread,
     size_thread_pool,
 )
 
@@ -193,3 +199,34 @@ def test_the_thread_pool_is_held_within_solprops_budget(monkeypatch):
         assert 1 <= size_thread_pool() <= NUMBA_NUM_THREADS
     finally:
         numba.set_num_threads(original)
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "sched_setaffinity") or len(os.sched_getaffinity(0)) < 2,
+    reason="needs CPU affinity and at least two CPUs",
+)
+def test_a_main_thread_bound_to_one_cpu_is_given_its_cpus_back(monkeypatch):
+    # What OMP_PROC_BIND does when solprop's native backend starts: the process had
+    # these CPUs at import (PROCESS_CPUS), and the main thread is left with one.
+    cpus = os.sched_getaffinity(0)
+    monkeypatch.setitem(
+        sys.modules, "solprop_native", types.SimpleNamespace(PROCESS_CPUS=tuple(cpus))
+    )
+    os.sched_setaffinity(0, {min(cpus)})
+    try:
+        with pytest.warns(ThreadBindingWarning, match="OMP_PROC_BIND"):
+            assert release_main_thread()
+        assert os.sched_getaffinity(0) == cpus
+        assert not release_main_thread()  # nothing left to undo
+    finally:
+        os.sched_setaffinity(0, cpus)
+
+
+def test_nothing_is_released_without_the_native_backend_or_cpu_affinity(monkeypatch):
+    monkeypatch.delitem(sys.modules, "solprop_native", raising=False)
+    assert not release_main_thread()
+    monkeypatch.setitem(
+        sys.modules, "solprop_native", types.SimpleNamespace(PROCESS_CPUS=(0, 1))
+    )
+    monkeypatch.delattr(os, "sched_setaffinity", raising=False)
+    assert not release_main_thread()

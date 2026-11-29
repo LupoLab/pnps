@@ -29,6 +29,7 @@ __all__ = [
     "PulseFileError",
     "ReductionError",
     "ScanError",
+    "ThreadBindingWarning",
     "UnsupportedError",
 ]
 
@@ -87,3 +88,14 @@ class UnsupportedError(PnpsError, NotImplementedError):
 
 class PnpsWarning(UserWarning):
     """Base class of every warning this package emits."""
+
+
+class ThreadBindingWarning(PnpsWarning):
+    """OpenMP thread binding had confined the process's main thread to one CPU.
+
+    With ``OMP_PROC_BIND`` set, starting solprop's native backend binds the main thread
+    to its first place; numba's pool and solprop's march then run on that one CPU.
+    This package restores the thread's CPUs and emits this warning; leave
+    ``OMP_PROC_BIND`` and ``OMP_PLACES`` unset to avoid both (see the manual's
+    clusters page).
+    """

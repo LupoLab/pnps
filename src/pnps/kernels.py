@@ -28,6 +28,9 @@ so a call that is not inlined would cost more than the arithmetic inside it.
 
 import cmath
 import math
+import os
+import sys
+import warnings
 from typing import no_type_check
 
 import numba
@@ -36,7 +39,7 @@ from numba.core.config import NUMBA_NUM_THREADS  # pyright: ignore[reportAttribu
 from scipy.constants import c
 from solprop.backends import thread_budget
 
-from pnps.exceptions import InstrumentError
+from pnps.exceptions import InstrumentError, ThreadBindingWarning
 
 __all__ = [
     "APOD_AREA",
@@ -53,8 +56,49 @@ __all__ = [
     "launch_weight",
     "mask_plane_radius",
     "profile_weight",
+    "release_main_thread",
     "size_thread_pool",
 ]
+
+
+def release_main_thread() -> bool:
+    """Give the calling thread back the CPUs an OpenMP binding took from it.
+
+    Importing solprop's native backend starts its OpenMP runtime, which under
+    ``OMP_PROC_BIND`` (with ``OMP_PLACES``) binds the main thread to its first place:
+    one CPU. Every thread the main thread starts afterwards inherits that CPU, numba's
+    OpenMP pool among them: a run then uses about one core of its allocation, and
+    steps five times slower at the production shape on 16 cores (LupoLab/pnps#7).
+    The native backend records the process's CPUs before it binds anything
+    (``solprop_native.PROCESS_CPUS``); when the calling thread now holds a strict
+    subset of them, this restores them and emits a
+    :class:`~pnps.exceptions.ThreadBindingWarning`. On 16 cores of an AMD EPYC 7513, a
+    bound run restored this way took 11.5 s per step, against 10.5 s unbound.
+
+    Returns
+    -------
+    bool
+        Whether the thread's CPUs were restored. False where there is nothing to undo:
+        the native backend is not loaded, the platform has no CPU affinity, or the
+        thread already holds every CPU the process had.
+    """
+    granted = set(getattr(sys.modules.get("solprop_native"), "PROCESS_CPUS", ()))
+    if not granted or not hasattr(os, "sched_setaffinity"):
+        return False
+    held = os.sched_getaffinity(0)
+    if not held < granted:
+        return False
+    os.sched_setaffinity(0, granted)
+    warnings.warn(
+        ThreadBindingWarning(
+            f"OpenMP thread binding had confined the main thread to {len(held)} of "
+            f"the {len(granted)} CPUs this process may use; pnps restored them. "
+            "Leave OMP_PROC_BIND and OMP_PLACES unset: solprop chooses its own "
+            "placement, and a bound run otherwise uses about one core"
+        ),
+        stacklevel=2,
+    )
+    return True
 
 
 def size_thread_pool() -> int:
@@ -65,7 +109,9 @@ def size_thread_pool() -> int:
     core of the host. solprop's ``solprop.backends.thread_budget()`` is the true
     budget: the smallest of the CPU affinity, the physical cores, the control groups'
     CPU quota and ``SOLPROP_THREADS``. The pool takes the smaller of that and numba's
-    own ceiling (``NUMBA_NUM_THREADS``), for the calling thread.
+    own ceiling (``NUMBA_NUM_THREADS``), for the calling thread. It first undoes an
+    OpenMP binding of the calling thread (:func:`release_main_thread`), so the pool
+    runs on the process's CPUs, not on the one CPU the binding left.
 
     Returns
     -------
@@ -78,6 +124,7 @@ def size_thread_pool() -> int:
     >>> size_thread_pool() == numba.get_num_threads()
     True
     """
+    release_main_thread()  # before numba's pool starts, which inherits the mask
     threads = min(int(NUMBA_NUM_THREADS), thread_budget().threads)
     numba.set_num_threads(threads)
     return threads

@@ -7,11 +7,26 @@ All notable changes to pnps are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `pnps.calibrate.richardson_table` gives the step-calibration differences per save plane,
+  window and observable, with the peaks and each plane's `alias_fraction`;
+  `richardson_metric` is its worst entry.
+- `pnps.simulate.visit_nonlinear` streams a delay point plane by plane with the field's
+  nonlinear part, the field minus the linearly propagated input, and
+  `pnps.bridge.Bridge.visit` streams the planes of any input, one at a time.
+
 ### Changed
 
-- The check that stops a run whose energy grows now allows a relative growth of 1e-6, not
-  1e-9: lossless propagation moves the energy by about 7e-10 over 5 µm at 1e-8 J on its
-  own, converged in the step, while an instability passes 1e-6 within a few steps.
+- The check that stops a run as numerically unstable now watches the photon number,
+  `sum eta |E|^2 / omega`, not the energy. The envelope Kerr and Raman responses conserve
+  the photon number while moving the energy in proportion to the nonlinear phase (a blue
+  shift of 8.4e-8 per radian for the 1 fs PNPS input), so no fixed energy bound was both
+  tight and safe: 1e-9 stopped sound runs and 1e-6 would stop one near 12 rad. Between two
+  save planes the photon number may now grow only by rounding plus `1e-2 (Gamma h)^2` per
+  step of length `h` (`Bridge.photon_allowance`), with `Gamma` the configuration's peak
+  nonlinear wavenumber, new as `pnps.bridge.peak_kerr_rate` and `Bridge.kerr_rate`. The
+  measurements are in `docs/dev/numerics.md`.
 
 ### Changed (breaking)
 
@@ -25,6 +40,16 @@ All notable changes to pnps are recorded here. The format follows
   rendering, set `apod="supergauss", apod_param=16.0` on `Config` and
   `apod="tanh", weighting="amplitude"` on each `WindowSpec`; a Planck edge, which lies
   outside the hole, now needs `weighting="amplitude"` given explicitly.
+
+### Fixed
+
+- A run started with OpenMP's thread binding in the environment (`OMP_PROC_BIND`,
+  `OMP_PLACES`) no longer runs on one core. Starting solprop's native backend under binding
+  pins the main thread to one CPU, and numba's pool and the march then ran on it: five
+  times slower per step at the production shape on 16 cores. pnps now restores the
+  thread's CPUs and emits a `ThreadBindingWarning` (`pnps.kernels.release_main_thread`).
+  The example Slurm script no longer sets the binding, and the README and the manual's
+  clusters, engine and performance pages say to leave it unset.
 
 ## [0.1.0] - 2026-11-29
 
