@@ -88,7 +88,7 @@ and the required `ci-passed` check still has to pass.
 | GitHub | the repository `LupoLab/pnps`; a ruleset on `main` (no deletion, no force push, pull requests, the required check `ci-passed`, and a merge queue in place of requiring branches to be up to date) and one protecting `v*` tags; an environment `pypi` with a required reviewer, deployable only from `v*` tags; secret scanning with push protection, Dependabot security updates and private vulnerability reporting (`SECURITY.md`) |
 | PyPI | a pending trusted publisher for the project `pnps`: owner `LupoLab`, repository `pnps`, workflow `release.yml`, environment `pypi` |
 | Read the Docs | the project `pnps`, building from `.readthedocs.yaml`, with pull-request builds on for previews. Its check is not required: Read the Docs never builds the merge queue's commits, so a required check would stall the queue, and CI's `docs` job already builds the manual with warnings as errors |
-| Codecov | optional: the repository, and its token as the secret `CODECOV_TOKEN`. CI enforces 100 % coverage itself, and a failed upload does not fail CI (`fail_ci_if_error: false`) |
+| Codecov | the repository, and its upload token as the secret `CODECOV_TOKEN`; CI's `coverage` job uploads `coverage.xml` on every run, for the README badge and the pull-request reports. CI enforces 100 % coverage itself, so a failed upload does not fail CI (`fail_ci_if_error: false`) |
 | Zenodo | the GitHub integration for `LupoLab/pnps`, which archives each GitHub release under one concept DOI (`.zenodo.json`, `CITATION.cff`) |
 
 Read the Docs (on its community plan), PyPI and Zenodo need the repository to be public.
