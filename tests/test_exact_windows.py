@@ -244,3 +244,33 @@ def test_finer_and_finer_references_converge_onto_the_exact_value(tiny_setup):
     assert errors[0] > errors[1] > errors[2]
     assert errors[2] < 1e-3
     assert wrap_share(nonlinear) < 1e-6
+
+
+def test_concentric_windows_are_each_their_own_disc(grid):
+    # Holes in one mask share a centre (and their phase factors); each window is still
+    # its own disc, and a larger disc collects more of a positive integrand.
+    omega = np.array([5e15])
+    k2 = (N_GLASS * omega / c) ** 2 + 0j
+    dk = float(grid.kx[1] - grid.kx[0])
+    state, _ = _gaussian_state(grid, omega, (dk, -dk), 4 * dk)
+    small = _window(omega[0], 3.1 * dk, (0.4 * dk, 0.0))
+    large = replace(small, holediam=2 * small.holediam)
+    together = exact_window_spectra(state, grid, omega, k2, (small, large))
+    for iw, window in enumerate((small, large)):
+        alone = exact_window_spectra(state, grid, omega, k2, (window,))
+        assert_allclose(together[0][iw], alone[0][0], rtol=1e-15)
+        assert_allclose(together[1][iw], alone[1][0], rtol=1e-15)
+    assert together[0][1, 0] > together[0][0, 0] > 0.0
+
+
+def test_a_bin_off_the_band_collects_nothing(grid):
+    # Off the band the material wavenumber is zero: no component propagates, the
+    # admittance is zero everywhere, and the flux-weighted integrals vanish.
+    omega = np.array([5e15])
+    dk = float(grid.kx[1] - grid.kx[0])
+    state, _ = _gaussian_state(grid, omega, (0.0, 0.0), 4 * dk)
+    window = _window(omega[0], 4 * dk, (0.0, 0.0))
+    energy, axis = exact_window_spectra(
+        state, grid, omega, np.zeros(1, dtype=complex), (window,), bins=np.array([0])
+    )
+    assert energy[0, 0] == 0.0 and axis[0, 0] == 0.0
