@@ -85,13 +85,15 @@ and the required `ci-passed` check still has to pass.
 
 | service | what to set up |
 |---|---|
-| GitHub | the repository `LupoLab/pnps`; a ruleset on `main` (no deletion, no force push, pull requests, the required check `ci-passed`) and one protecting `v*` tags; an environment `pypi` with a required reviewer, deployable only from `v*` tags |
+| GitHub | the repository `LupoLab/pnps`; a ruleset on `main` (no deletion, no force push, pull requests, the required check `ci-passed`, and a merge queue in place of requiring branches to be up to date) and one protecting `v*` tags; an environment `pypi` with a required reviewer, deployable only from `v*` tags; secret scanning with push protection, Dependabot security updates and private vulnerability reporting (`SECURITY.md`) |
 | PyPI | a pending trusted publisher for the project `pnps`: owner `LupoLab`, repository `pnps`, workflow `release.yml`, environment `pypi` |
-| Read the Docs | the project `pnps`, building from `.readthedocs.yaml`; then add its check, `docs/readthedocs.org:pnps`, to the ruleset |
-| Codecov | the repository, and its token as the secret `CODECOV_TOKEN` |
+| Read the Docs | the project `pnps`, building from `.readthedocs.yaml`, with pull-request builds on for previews. Its check is not required: Read the Docs never builds the merge queue's commits, so a required check would stall the queue, and CI's `docs` job already builds the manual with warnings as errors |
+| Codecov | optional: the repository, and its token as the secret `CODECOV_TOKEN`. CI enforces 100 % coverage itself, and a failed upload does not fail CI (`fail_ci_if_error: false`) |
 | Zenodo | the GitHub integration for `LupoLab/pnps`, which archives each GitHub release under one concept DOI (`.zenodo.json`, `CITATION.cff`) |
 
 Read the Docs (on its community plan), PyPI and Zenodo need the repository to be public.
+There is no TestPyPI dry run: the name `pnps` on TestPyPI belongs to an unrelated
+project. Check a release's distributions from the workflow's `pnps-dist` artifact instead.
 Set the repository variable `PUBLISH` to `true` only once the trusted publisher and the
 environment exist: until then the release workflow builds and checks the distributions
 but does not publish them. A job that names an environment which does not exist makes

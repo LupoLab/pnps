@@ -40,6 +40,8 @@ you compared against (a measurement, a paper, an analytic limit) and at what par
 
 That is all a report needs. A maintainer fills in the rest.
 
+Report a security problem privately instead, as [`SECURITY.md`](SECURITY.md) describes.
+
 ## Writing an issue
 
 Planned work lives in [GitHub issues](https://github.com/LupoLab/pnps/issues). So an issue
