@@ -33,9 +33,9 @@ from pnps.setup import Setup
 
 __all__ = [
     "DIAGNOSTICS",
-    "NonlinearVisitor",
     "OBSERVABLES",
     "SPECTRAL_DIAGNOSTICS",
+    "NonlinearVisitor",
     "delayed_input",
     "run_delay_point",
     "simulate_delay_point",
