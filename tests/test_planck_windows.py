@@ -142,6 +142,7 @@ def test_reducer_matches_the_reference_for_planck_windows(achromatic, tiny_zsave
             F_FOC,
             "planck",
             0.3e-3,
+            "amplitude",  # a Planck edge lies outside the hole: a filter, not a weight
             achromatic_wavelength=achromatic,
         )
         for diam in (1e-3, 2e-3)

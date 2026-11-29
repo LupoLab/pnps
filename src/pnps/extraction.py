@@ -29,11 +29,11 @@ reductions, the reference that pass is tested against.
 A window profile can enter in either of two ways, selected by
 ``WindowSpec.weighting``. As an *amplitude filter* it models a hole whose
 transmission really is graded, and the collected energy carries the profile
-squared; it is the default. As a *quadrature weight* the same
-profile is instead a rule for integrating over a genuinely hard hole, which
-is what the instrument actually has: one weight then serves both observables
-and reproduces the nominal aperture, at the cost of a small sampling ripple
-where the hole spans few k pixels. See :class:`WindowSpec`.
+squared. As a *quadrature weight*, the default, the same profile is instead a
+rule for integrating over a genuinely hard hole, which is what the instrument
+actually has: one weight then serves both observables and reproduces the nominal
+aperture, at the cost of a small sampling ripple where the hole spans few k
+pixels. See :class:`WindowSpec`.
 
 Note the spectra inherit the unnormalised-FFT units of the state: at fixed
 physical grid extent they scale as the fourth power of the transverse sample
@@ -69,7 +69,9 @@ class WindowSpec:
     zmask : float
         Mask-plane distance from the focus in m.
     apod : str
-        Edge profile, see :func:`pnps.beams.chromatic_mask`.
+        Edge profile, see :func:`pnps.beams.chromatic_mask`. The default,
+        ``"rcos"``, is a raised cosine of compact support: the weight is exactly
+        zero outside the hole, so no window tail reaches the input arms.
     apod_param : float or None
         Edge parameter; None selects the conventional width for the profile
         at setup time (three mask-plane pixels for ``"tanh"``, two for
@@ -77,21 +79,21 @@ class WindowSpec:
     weighting : str
         How the profile enters the observables.
 
-        - ``"amplitude"`` (default) treats the profile as a physical amplitude filter:
+        - ``"amplitude"`` treats the profile as a physical amplitude filter:
           the collected energy is ``sum |W E|^2 = sum W^2 |E|^2``. Because ``W^2`` is
           not antisymmetric about the hole edge it under-counts the aperture — for the
           smallest windows used here, by a quarter — while the re-imaged observable,
           linear in ``W``, over-counts. The two observables therefore describe different
           effective apertures.
-        - ``"quadrature"`` treats the profile as a quadrature *weight* for
+        - ``"quadrature"`` (default) treats the profile as a quadrature *weight* for
           the integral over a genuinely hard hole: ``sum w |E|^2`` and
           ``|sum w E|^2``. One weight serves both observables, the enclosed
           area is the nominal one to a part in ten thousand (see
           :func:`pnps.beams.quadrature_holediam`), and with a
           compact-support profile such as ``"rcos"`` the weight is exactly
           zero outside the hole, so no window tail can reach the input arms.
-          This is the physically faithful choice; it is not the default
-          because it changes the definition of the recorded observables.
+          The instrument's holes are hard, so this is the physically faithful
+          choice.
     achromatic_wavelength : float or None
         None (the default) for the physical hole, whose momentum-space footprint
         scales with frequency (chromatic vignetting). A wavelength in m freezes the
@@ -103,9 +105,9 @@ class WindowSpec:
     holey: float
     holediam: float
     zmask: float
-    apod: str = "tanh"
+    apod: str = "rcos"
     apod_param: float | None = None
-    weighting: Literal["amplitude", "quadrature"] = "amplitude"
+    weighting: Literal["amplitude", "quadrature"] = "quadrature"
     achromatic_wavelength: float | None = None
 
 

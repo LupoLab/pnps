@@ -114,7 +114,8 @@ The two reductions agree to rounding (`tests/test_statistics.py`, {doc}`dev/nume
 solprop path works on both of solprop's backends (`native` and `numpy_ref` both form its
 far-field statistics) and needs windows solprop can express: one shared profile among `hard`, `tanh`, `rcos` and
 `supergauss`, and solprop's edge limits (for `rcos`, $w \le D/4$). The production
-windows qualify; the tiny test configuration's default edges do not.
+windows qualify. On the tiny test grid the default two-bin raised cosine is 0.26 mm
+wide, over a quarter of the 1 mm window, so those runs reduce on the host.
 
 On a CPU the two cost the same. Measured on the native backend (Apple M5 Max,
 18 threads, ten steps of 0.5 um, medians of three), reducing a plane costs

@@ -115,6 +115,10 @@ Reduction = Literal["host", "solprop"]
 #: (:func:`pnps.statistics.statistics_unavailable`) and ``"host"`` otherwise.
 ReductionChoice = Literal["auto", "host", "solprop"]
 
+#: The relative energy growth between the first plane and any later one taken as a
+#: numerical instability (:meth:`Bridge.march`).
+_GROWTH_BOUND = 1e-6
+
 #: The tableau each stepper's replayed Runge-Kutta march uses, recorded in every file.
 TABLEAUS: dict[str, str] = {"rk4ip": "RK4IP", "dopri5": "DOPRI5"}
 
@@ -359,7 +363,11 @@ class Bridge:
                     edge,
                     signal_row=self.setup.cfg.geometry == "sd",
                 )
-            if observed and obs.energy > observed[0][1].energy * (1 + 1e-9):
+            # An instability grows exponentially and passes this bound within a few
+            # steps. Lossless propagation itself moves the energy far less: the
+            # envelope Kerr exchange measured +7e-10 over 5 um at 1e-8 J on the test
+            # grid, converged in the step, so the bound sits well above that.
+            if observed and obs.energy > observed[0][1].energy * (1 + _GROWTH_BOUND):
                 raise EngineError(
                     f"field energy grew at z = {z:.3g} m ({obs.energy:.6g} J from "
                     f"{observed[0][1].energy:.6g} J): numerical instability"

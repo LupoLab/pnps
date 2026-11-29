@@ -105,13 +105,12 @@ class Config:
         :func:`pnps.geometry.signal_half_plane`).
     apod : str
         Input-hole edge profile, see :func:`pnps.beams.chromatic_mask`. The
-        default is the inherited supergaussian; ``"area"`` is the accurate
-        choice (the exact hard aperture, antialiased over each momentum
-        pixel), at the cost of ``apod_param**2`` times the mask arithmetic
-        once per setup.
+        default, ``"area"``, is the instrument's exact hard aperture, each momentum
+        pixel weighted by the fraction of it inside the hole (supersampled
+        ``apod_param`` times per axis, only where the hole edge crosses the pixel).
     apod_param : float
-        Input-hole edge parameter: supergaussian order, edge width in m, or
-        (for ``"area"``) the supersampling factor.
+        Input-hole edge parameter: the supersampling factor for ``"area"`` (default
+        4), the supergaussian order, or an edge width in m.
     gdd, tod : float
         Input chirp: group-delay dispersion (s^2), third-order dispersion
         (s^3). Must both be zero when ``input_pulse`` is set: the injected
@@ -204,8 +203,8 @@ class Config:
     material: str = "SiO2"
     geometry: Geometry = "tg"
     input_pulse: InputPulse | None = None
-    apod: str = "supergauss"
-    apod_param: float = 16.0
+    apod: str = "area"
+    apod_param: float = 4.0
     gdd: float = 0.0
     tod: float = 0.0
     raman: bool = False

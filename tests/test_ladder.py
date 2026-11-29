@@ -246,8 +246,19 @@ def test_iii_richardson_differences_fall_at_the_stepper_order(
     # is such a rate too (up to 5e6 /m on the outer momentum bins, which this
     # under-sized grid fills: a first pair order of 5.54), so it is off here; a grid
     # sized by the rule leaves those bins empty.
+    # The rung certifies the march, so it reads the field through smooth tanh amplitude
+    # windows. Through the default raised-cosine quadrature windows the peak-normalised
+    # metric on this under-sized grid is pre-asymptotic over every step range tried
+    # (DOPRI5 pair orders 4.35, 5.38, 5.99 from 0.3125 um; the same with smooth input
+    # holes), while through tanh windows it is 5.11, 5.15 (DOPRI5) and 4.02, 4.13
+    # (RK4IP). A production run certifies its own windows (pnps.calibrate).
+    windows = tuple(
+        replace(w, apod="tanh", weighting="amplitude") for w in tiny_config().windows
+    )
     setup = build_setup(
-        tiny_config(energy=7e-7, stepper=stepper, transverse_absorber=False)
+        tiny_config(
+            energy=7e-7, stepper=stepper, transverse_absorber=False, windows=windows
+        )
     )
     steps = [h_coarse, h_coarse / 2, h_coarse / 4]
     metrics, orders = convergence_order(

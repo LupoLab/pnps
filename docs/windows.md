@@ -26,8 +26,8 @@ Gauss-circle staircase in the transmitted energy: the pixel count inside the
 disc jumps by whole pixels as the chromatic mapping sweeps the edge.
 
 Smoothing the edge cures the wrap by making the focal field decay before it
-reaches the grid boundary, which is why the default masks are apodised.
-The price is that the aperture is no longer the nominal one.
+reaches the grid boundary. The price is that the aperture is no longer the
+nominal one. The default renderings, below, avoid both problems.
 
 Constructing the exact Airy field analytically in real space and
 transforming it *does not* solve this. A dark signal corner requires the
@@ -40,7 +40,7 @@ is a momentum-space mask.
 
 ## Input holes: pixel-area antialiasing
 
-`apod="area"` renders the hole as the fraction of each momentum pixel that
+`apod="area"`, the default for the input holes (`Config.apod`), renders the hole as the fraction of each momentum pixel that
 falls inside it. It is the exact hard aperture, parameter-free, exactly
 compact in $k$, and it *discards* the focal energy that falls off the grid
 instead of wrapping it back onto the beam. Measured against the exact
@@ -54,7 +54,7 @@ three Airy radii:
 | `tanh`, w = 15 µm | 4.09e-3 | 1.95e-3 | 1.86e-3 |
 | `area` | 3.45e-3 | 1.58e-3 | 3.64e-4 |
 
-The supergaussian default passes only 86% of the nominal hole energy — an
+A supergaussian of order 16 passes only 86% of the nominal hole energy — an
 effective diameter of 0.93 mm for a 1 mm hole — where `area` passes 98%, the
 missing 2% being the Airy tail energy genuinely outside the grid. Note that
 the *shape* of the recorded beamlet truth is much less sensitive than this:
@@ -70,7 +70,7 @@ hole is hard, and what is wanted is a quadrature rule for
 $\int_{\text{hole}} |E|^2$ — a weight that enters *once*, not squared.
 The distinction is not cosmetic. Because $W^2$ is not antisymmetric about
 the hole edge it under-counts the aperture, while the re-imaged observable,
-linear in $W$, over-counts it; with the default three-pixel tanh on the
+linear in $W$, over-counts it; with a three-pixel tanh edge on the
 production grid,
 
 | aperture / nominal | 0.5 mm | 1.0 mm | 2.5 mm |
@@ -96,7 +96,7 @@ sample smoothly — the residual spectral ripple is $3\times10^{-4}$ on the
 smallest window, $6\times10^{-5}$ at 1 mm and $4\times10^{-6}$ at 2.5 mm —
 and, being of *compact* support,
 it is exactly zero outside the hole. That last property matters more than it
-sounds: the default tanh window has exponential tails that bridge the
+sounds: a tanh window has exponential tails that bridge the
 250 µm gap between the 2.5 mm window edge and the nearest input arm, and
 those tails are the entire origin of that window's $1.8\times10^{-3}$ dark
 floor. With a compact weight the z = 0 corner is dark to floating-point
@@ -120,37 +120,39 @@ measures them on the production transverse grid; the ripple figures depend
 mildly on the scan range and detrending, so read them as orders of
 magnitude rather than to two digits.
 
-Neither weighting is "the default because it is better": `"amplitude"` is the
-default so that scans recorded with the default windows keep one meaning. Choosing
-`"quadrature"` changes the definition of the recorded observables.
+The defaults follow from this: a {class}`~pnps.extraction.WindowSpec` is a
+`"rcos"` edge two bins wide (`apod_param=None` resolves to
+{func}`pnps.beams.rcos_edge_default`) with `weighting="quadrature"`, because the
+instrument's collection holes are hard. `"amplitude"` models a hole whose transmission
+really is graded; it is the only weighting a profile that is not antisymmetric about
+the hole edge admits, such as `"planck"` (below).
 
 ## Choosing the renderings
 
-Two independent choices, described in the sections above:
+Two independent choices, described in the sections above, and both defaults:
 
 ```python
-cfg = replace(
-    cfg,
-    apod="area",
-    apod_param=4.0,  # input holes: exact hard aperture,
-)  # antialiased 4x4 per momentum pixel
-windows = tuple(
-    replace(
-        w,
-        apod="rcos",
-        weighting="quadrature",
-        apod_param=rcos_edge_default(tgrid, sgrid, w.zmask, 2.0),
-    )
-    for w in cfg.windows
+cfg = Config(
+    ...,
+    apod="area",  # input holes: the exact hard aperture,
+    apod_param=4.0,  # supersampled 4 x 4 where the edge crosses a pixel
+    windows=(
+        # A raised-cosine edge two momentum bins wide, as a quadrature weight.
+        WindowSpec(holex=x, holey=y, holediam=1e-3, zmask=0.1),
+    ),
 )
 ```
 
-Defaults are unchanged (`supergauss`/16 input holes, three-pixel `tanh`
-`"amplitude"` windows) so that recorded scans keep their meaning; the
-settings above are the accurate ones and change what the observables mean,
-so a scan that uses them is not comparable cell for cell with one that does not.
-`"area"` costs `p**2` times the mask arithmetic and is meant for the input holes, which are built once per setup — not for collection
-windows, which are evaluated at every save.
+Another rendering is a choice made explicitly, for example
+`WindowSpec(..., apod="tanh", weighting="amplitude")` for a graded hole. It changes what
+the recorded observables mean, so a scan that uses it is not comparable cell for cell
+with one that does not.
+
+The input is formed afresh for every delay, and `"area"` supersamples only the pixels
+an edge crosses: forming a 384 × 384 × 600 input takes 0.27 s with `"area"` and 0.55 s
+with a supergaussian (Apple M5 Max), against about 11 s of propagation per delay at
+that size. `"area"` is meant for the input holes, not the collection windows: its
+sampled profile is only continuous, and it ripples more than the raised cosine.
 
 ## Planck edges and achromatic windows
 
@@ -160,7 +162,8 @@ their own:
 
 - `apod="planck"` with a width `apod_param = w` in m: transmission 1 inside the hole
   and falling to 0 at `holediam/2 + w` with a C-infinity Planck taper — an edge
-  *outside* the nominal hole, so it is an amplitude filter, not a quadrature weight;
+  *outside* the nominal hole, so it is an amplitude filter, not a quadrature weight,
+  and is given with `weighting="amplitude"`;
 - `achromatic_wavelength=λr`: the hole's momentum-space footprint frozen at the
   wavelength `λr` for every frequency, removing the chromatic vignetting. A
   diagnostic: no physical mask does this.

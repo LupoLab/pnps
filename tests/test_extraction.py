@@ -11,7 +11,7 @@ import pytest
 from numpy.testing import assert_allclose
 from scipy.constants import c
 
-from pnps.beams import chromatic_mask
+from pnps.beams import chromatic_mask, rcos_edge_default
 from pnps.exceptions import ReductionError
 from pnps.extraction import WindowSpec, extract_observables
 from pnps.observables import check_windows_share_a_mask
@@ -136,16 +136,24 @@ def test_quadrature_weighting_is_exactly_zero_outside_a_compact_window():
     assert float(i_reimaged[0, 0]) == 0.0
 
 
-def test_amplitude_weighting_is_the_inherited_formula(tiny_setup):
-    # Regression guard on the recorded observables: the default weighting
-    # must stay sum |W E|^2 exactly, so already-delivered scans keep their
-    # meaning.
+def test_the_default_window_is_a_raised_cosine_quadrature_weight(tiny_setup):
+    # The instrument's collection holes are hard: by default the edge is a
+    # compact raised cosine two momentum bins wide, used as a quadrature weight.
+    w = tiny_setup.windows[0]
+    assert (w.apod, w.weighting) == ("rcos", "quadrature")
+    assert w.apod_param == pytest.approx(
+        rcos_edge_default(tiny_setup.tgrid, tiny_setup.sgrid, w.zmask), rel=1e-15
+    )
+
+
+def test_amplitude_weighting_is_the_filter_formula(tiny_setup):
+    # An amplitude filter enters the collected energy squared, sum |W E|^2, and the
+    # re-imaged amplitude once.
     s = tiny_setup
     e = delayed_input(s, 0.0)
     kx = s.sgrid.kx
     omega = s.tgrid.omega
-    w = s.windows[0]
-    assert w.weighting == "amplitude"
+    w = replace(s.windows[0], weighting="amplitude")
     i_win, i_reimaged, _ = extract_observables(e, kx, kx, omega, (w,))
     mask = chromatic_mask(
         kx, kx, omega, w.holex, w.holey, w.holediam, w.zmask, w.apod, w.apod_param
@@ -173,7 +181,7 @@ def test_extract_observables_rejects_mixed_window_profiles(tiny_setup):
     kx = s.sgrid.kx
     omega = s.tgrid.omega
     e = _random_state(s.sgrid.n, s.tgrid.nt)
-    odd = replace(s.windows[0], apod="rcos", apod_param=1e-5)
+    odd = replace(s.windows[0], apod="tanh", apod_param=1e-5)
     with pytest.raises(ValueError, match="one edge profile"):
         extract_observables(e, kx, kx, omega, (s.windows[0], odd))
     with pytest.raises(ValueError, match="one edge profile"):
@@ -182,7 +190,7 @@ def test_extract_observables_rejects_mixed_window_profiles(tiny_setup):
             kx,
             kx,
             omega,
-            (s.windows[0], replace(s.windows[1], weighting="quadrature")),
+            (s.windows[0], replace(s.windows[1], weighting="amplitude")),
         )
 
 

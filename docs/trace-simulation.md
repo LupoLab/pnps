@@ -57,7 +57,7 @@ is the same in transverse momentum at every frequency (one focal spot):
   masked instrument, not three separate Gaussian beams tilted by one achromatic
   wavevector;
 - {class}`pnps.beams.UniformBeam` — the ideal-instrument control: flat illumination,
-  so each arm is exactly its (apodised) hole.
+  so each arm is exactly its hole as rendered.
 
 Files record the beam as `beam_model` with its parameters (`a`, `f_coll`, `w0`,
 `f_foc`).
