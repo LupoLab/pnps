@@ -8,7 +8,7 @@ publishes automatically: each of those steps is a maintainer's.
 ## Depend on a released solprop
 
 pnps needs solprop's free-space route, its low-storage march and its far-field
-statistics, and takes them from PyPI: `"solprop>=0.3"` in `dependencies`. solprop
+statistics, and takes them from PyPI: `"solprop>=0.4"` in `dependencies`. solprop
 requires solprop-native, its compiled backend, at its own version, so there is no
 extra. The floor is the oldest release the suite passes against.
 

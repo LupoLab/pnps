@@ -273,20 +273,21 @@ wheels = [
 
 [[package]]
 name = "coolprop"
-version = "8.0.0"
+version = "8.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/be/6a/ca9362a1b25deac369b596b07a828b5a416d6c92ffa1e37048b40b0d0b05/coolprop-8.0.0.tar.gz", hash = "sha256:fb77fff0acf1623a25eb84963020b4f9d0b36d9431a8d8ae4221271effc30457", size = 14486089, upload-time = "2026-06-27T15:54:56.087Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c5/35/3e53cc6e0ba616d6ffce5fa38288bc78c5270075b8c7151688314135a991/coolprop-8.1.0.tar.gz", hash = "sha256:35ac95eaecdb86ae60572db90af8af1e50dee94479ae088838cfd6a5704617da", size = 15697226, upload-time = "2026-11-23T01:20:59.85Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/d1/5eef80c184dc2ed99b01776ba0755f45248cddfd2e0d45e8accc025d6fd9/coolprop-8.0.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:46de36f51330ce8c7f8384a7360e1058739d20604736158aac6bd2abf6ae26bd", size = 10571251, upload-time = "2026-06-27T15:54:23.358Z" },
-    { url = "https://files.pythonhosted.org/packages/d0/43/3f0d8d28be14ad53b4f54c7d771a89d76b49c8adc17c03c2ccbfe4d06917/coolprop-8.0.0-cp312-abi3-macosx_11_0_x86_64.whl", hash = "sha256:939803aa9d849961e76512d4c3d60b15c25802c75cbecc801892edb3b023f200", size = 10672568, upload-time = "2026-06-27T15:54:26.155Z" },
-    { url = "https://files.pythonhosted.org/packages/e0/d6/17ebfd0cab09f3db95afac1946301d50a57fd7ae1c8581b27701c0679d35/coolprop-8.0.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:113fc0e97f2b64617141d453ddc0439987b32aa3f6f4a45b928b2030c68292fa", size = 10734858, upload-time = "2026-06-27T15:54:28.485Z" },
-    { url = "https://files.pythonhosted.org/packages/6e/c3/c2d3630212d31677ac17b917a12014fb0efdfd3e4494a62f38fc40c530e2/coolprop-8.0.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:8ca1aefd1873b14f3e7e9122a08a32fe8c62ac03a1fc4496512a31a3bba8f611", size = 10814565, upload-time = "2026-06-27T15:54:30.912Z" },
-    { url = "https://files.pythonhosted.org/packages/66/5e/2723556e2bbd6b09eac1d59ca5876af138ca958796155eabadc615d0a6cc/coolprop-8.0.0-cp312-abi3-win32.whl", hash = "sha256:d65e4eae9958740d2039dea7246c3d9ca50fb290de597c2f8ac1f7ea50c89b47", size = 10668404, upload-time = "2026-06-27T15:54:33.134Z" },
-    { url = "https://files.pythonhosted.org/packages/3b/8b/e3741cc791868ade376a7c3b46965ce2b4b5cd1fa73550632be74f801e1d/coolprop-8.0.0-cp312-abi3-win_amd64.whl", hash = "sha256:f1f78a2ee9ce703c496a42a68cde9bd6f22b2b964375c2abba39d6dc879918d3", size = 10863969, upload-time = "2026-06-27T15:54:35.412Z" },
-    { url = "https://files.pythonhosted.org/packages/c3/c7/28ac311372c37becffe1ab24b1c0d9d66938d4a8effcd904ccfbf984b133/coolprop-8.0.0-cp312-abi3-win_arm64.whl", hash = "sha256:166657921047d094f5ebed6d4a135268df817cd42c79cd67a0d594f37aaa5085", size = 10983912, upload-time = "2026-06-27T15:54:37.501Z" },
+    { url = "https://files.pythonhosted.org/packages/98/a5/b17a5982125f00cd0057cd3a08125fa6cf80f1703bf4159c5f0007e2807c/coolprop-8.1.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:ff2bfa1bc8ab2313dc878d5f5f541d7322716603b0971d896c869c9f2e34927d", size = 11085245, upload-time = "2026-11-23T01:20:25.943Z" },
+    { url = "https://files.pythonhosted.org/packages/08/93/92a60ab60e7afbcebb2f8b4219dbd43a6d1a2b04cae7d5359ed28548695a/coolprop-8.1.0-cp312-abi3-macosx_11_0_x86_64.whl", hash = "sha256:41adb1633cddfa3f215cc3245d4c7056ac9cacd34b8fded0bebd0cf4f504961a", size = 11208612, upload-time = "2026-11-23T01:20:27.875Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/c4/5ab01740ef06bc129bac6ea4d0e94de08a968b52a3f9eb8cd104e59b4d77/coolprop-8.1.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:7e76886a4b0787816b8c17641cf9dac4de70d0a1bf0ecc0de8efe02916b514e4", size = 11257688, upload-time = "2026-11-23T01:20:29.751Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/29/03e730c795b9fe33c7bba894f71779554c293ae38d00b4bbb0e3a0026400/coolprop-8.1.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5a2dad58145d9990e43839e979c2005a3a4a6c11f7d576fcca01262c658b58fe", size = 11349541, upload-time = "2026-11-23T01:20:31.61Z" },
+    { url = "https://files.pythonhosted.org/packages/26/7c/96aad2bf1ee8d0087aa71572aebea58e60fb18542c44bcc81be0aef7ef4e/coolprop-8.1.0-cp312-abi3-win32.whl", hash = "sha256:01ebfdc5ed7ef812dcef3b2af090cab280e87f79cdf16b5d0cec1ac4d132d796", size = 11144913, upload-time = "2026-11-23T01:20:33.558Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/32/83a73ae29602c62187079859d889e857cb765f2fcbf245799b40d27430a8/coolprop-8.1.0-cp312-abi3-win_amd64.whl", hash = "sha256:f71cb7222280b5bf80f5da899be19b92c79c72e66110f9784d5c012989424b56", size = 11371747, upload-time = "2026-11-23T01:20:35.783Z" },
+    { url = "https://files.pythonhosted.org/packages/38/0f/cc6acd6ff03b46d3de09591a60920fc760768a959ad59a936a0ff7cce795/coolprop-8.1.0-cp312-abi3-win_arm64.whl", hash = "sha256:822b3bd66880711239d0610cedd33e4109a887eda2a6154d606ddcbf8db1e639", size = 11468753, upload-time = "2026-11-23T01:20:38.213Z" },
+    { url = "https://files.pythonhosted.org/packages/46/b1/09f6ba4114e3545a56539c3ce69bfa00d6e46c10410bcb09235f63b3426d/coolprop-8.1.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hash = "sha256:7dbff800fa3308fabe44fa30a791b08f1a9caa90c89428340c1d53184f558ee4", size = 10425480, upload-time = "2026-11-23T01:20:42.35Z" },
 ]
 
 [[package]]
@@ -1032,7 +1033,7 @@ requires-dist = [
     { name = "numba", specifier = ">=0.67" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "scipy", specifier = ">=1.14" },
-    { name = "solprop", specifier = ">=0.3" },
+    { name = "solprop", specifier = ">=0.4" },
 ]
 
 [package.metadata.requires-dev]
@@ -1383,9 +1384,10 @@ wheels = [
 
 [[package]]
 name = "solprop"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "coolprop" },
     { name = "h5py" },
     { name = "jaxtyping" },
     { name = "matplotlib" },
@@ -1397,24 +1399,24 @@ dependencies = [
     { name = "tomli-w" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/16/f0/a9b66ec049b1463dfd87b4d8a8843a6745074de8f59ccc6998b5ad95d00d/solprop-0.3.0.tar.gz", hash = "sha256:c8bcc5fadcbd345ac10253b221903782498934ac33c52bf78473a9120519b0e9", size = 27552133, upload-time = "2026-11-18T23:47:53.429Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/85/73/27edcaef0bc1f2a54fcee004ccdeec8010d4cb9171d0c28dd9c1ccbabce5/solprop-0.4.0.tar.gz", hash = "sha256:1aba7a0ffd67c90d59c8d30d42de1a88dd5ce8fe1544bfb77917df76aaf7af6c", size = 27596322, upload-time = "2026-11-29T21:59:43.279Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/c2/03bb35da6a75e3a905ef71f6a8ae0c5ea46dbc1eb223fcfb00b7076d3d32/solprop-0.3.0-py3-none-any.whl", hash = "sha256:19ed95de428549e1842d518f11603ddd34a494137ad4e4ce048ae333b73e4919", size = 3109783, upload-time = "2026-11-18T23:47:50.587Z" },
+    { url = "https://files.pythonhosted.org/packages/34/1b/707dfa18f5a68b8445454f95a6d584575fececba7fd714c11b34b14556ee/solprop-0.4.0-py3-none-any.whl", hash = "sha256:3cca7666b207ad8a3c52a96a8f9fcdcabb36f83cbe62a1fcfdc3a5b306005bd3", size = 3116915, upload-time = "2026-11-29T21:59:40.591Z" },
 ]
 
 [[package]]
 name = "solprop-native"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d0/1b/da02404f3ce9f84208506a5283297cc9ac0865b36ed92378f7e2de1fff65/solprop_native-0.3.0-cp314-abi3-macosx_14_0_arm64.whl", hash = "sha256:a5c92b290ee2b70e9ac187888cb2b12502430955f11a010fc366181ed0fec9ba", size = 3994320, upload-time = "2026-11-18T23:46:43.289Z" },
-    { url = "https://files.pythonhosted.org/packages/f8/30/5d754ff4221ddae720f3f3372e05d2684e8d94294eb94ee6a5bba56a500b/solprop_native-0.3.0-cp314-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3c83acb6e1bb2d0114c5e1e75efdceaee8e7ea7a8a01c4c6d1d2544492aa1e70", size = 12643496, upload-time = "2026-11-18T23:46:45.088Z" },
-    { url = "https://files.pythonhosted.org/packages/f6/6d/598331be528aa55f2e9eddabaac26fca1c424ba9e14e012b5d4efef14139/solprop_native-0.3.0-cp314-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:552321aa1dcfc946cec2b69982eb2f7a3561840e1637672308900505d0b300f6", size = 19463963, upload-time = "2026-11-18T23:46:47.182Z" },
-    { url = "https://files.pythonhosted.org/packages/8a/ec/3817530c32836f284a08fd69f64cbc1ab24b9590890674beac424d7356df/solprop_native-0.3.0-cp314-abi3-win_amd64.whl", hash = "sha256:bdfa615b00b362d3b5169fc2db8d7bdfd172c47661000f22ffd1c805ef97e89c", size = 11007922, upload-time = "2026-11-18T23:46:49.396Z" },
-    { url = "https://files.pythonhosted.org/packages/5f/ec/c78b442c08574042d06b55c6e64930c4a307bda824034cfca0c3b0f1af13/solprop_native-0.3.0-cp314-abi3-win_arm64.whl", hash = "sha256:cb79d206a1d06fdf7ccec933d74cf17074484319d7eb85113e67193df22371ee", size = 5349001, upload-time = "2026-11-18T23:46:51.284Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/87/4bddc8c06bd526697e2c525905232c1d4990eee9753e5cb744e6e6149769/solprop_native-0.4.0-cp314-abi3-macosx_14_0_arm64.whl", hash = "sha256:8c59bfccd66e81fb51b2b7113a5e0e4a10a5d38c2c266d22476c7863f82daaf5", size = 4010296, upload-time = "2026-11-29T21:58:32.373Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/ca/14d5dcd04580fb4e254c5bf0fabadddb3ccf8fb7fb8aa85cc547c88193d6/solprop_native-0.4.0-cp314-abi3-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:06e1a501f801d31e34e4e77fd5ed048faa7f6c6d1eeaa3742bf4602e2aea21a2", size = 12660390, upload-time = "2026-11-29T21:58:35.331Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/de/2e8dc01fbbf7942abb10769ab6d706ebd5186c61b497a027c6bba1ad4321/solprop_native-0.4.0-cp314-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:8709d4b75fd20efb2da55f19bb7da613117cf176a9e6109ffcd25eddabb613e4", size = 19507554, upload-time = "2026-11-29T21:58:38.234Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/dc/6ba40b9ae290bac4dd2fbe11c173aa83f4b35ef5474406d1de066b660d86/solprop_native-0.4.0-cp314-abi3-win_amd64.whl", hash = "sha256:a51f95a285ff3ab74479a0d2b14cd7206fbae28b1762fea53cf64cd56c57a160", size = 10604919, upload-time = "2026-11-29T21:58:40.691Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/b9/9fd1b794090e33d7a62281663d08095e7ab0e0f94fd8be9d18ec5df7585e/solprop_native-0.4.0-cp314-abi3-win_arm64.whl", hash = "sha256:d7dbbda1e8835d52efd2b8d749411d551524cde7b334523a757279b9fa875296", size = 5369641, upload-time = "2026-11-29T21:58:43.041Z" },
 ]
 
 [[package]]

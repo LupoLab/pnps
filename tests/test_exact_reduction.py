@@ -16,11 +16,20 @@ from pnps.exceptions import ConfigError
 from pnps.memory import memory_budget
 from pnps.setup import build_setup
 from pnps.simulate import run_delay_point, visit_nonlinear
-from tests.helpers import TEST_BACKEND, tiny_config
+from tests.helpers import TEST_BACKEND, sd_config, tiny_config
 
 ZSAVE = np.array([0.0, 2.5e-6, 5e-6])
 H = 1.25e-6
 TAU = 2e-15
+
+#: How closely solprop's exact discs reproduce the host's, over each spectrum's peak.
+#: The weights agree to rounding (1.5e-15), so the bound is set by forming N: the two
+#: linear operators agree to about 1e-12 of the input (the ladder's rung (i)), and the
+#: exact masks' tails reach the arms, whose amplitude here is about 5e3 times the
+#: signal's (the 1 mm window collects 3.8e-8 of the beam). The energy, quadratic in N,
+#: then moves by at most 2 * 1e-12 * 5e3 = 1e-8 of its peak. Measured: 2.1e-11 (SD,
+#: energy) and below that elsewhere, on native and numpy_ref.
+AGREEMENT = 1e-8
 
 
 @pytest.fixture(scope="module")
@@ -29,8 +38,10 @@ def exact_setup():
 
 
 def test_a_scan_collects_through_the_exact_discs(exact_setup, tiny_setup):
-    with build_bridge(exact_setup, ZSAVE, H, backend=TEST_BACKEND) as bridge:
-        assert bridge.reduction == "host"  # "auto" resolves to the host
+    with build_bridge(
+        exact_setup, ZSAVE, H, backend=TEST_BACKEND, reduction="host"
+    ) as bridge:
+        assert bridge.exact is not None
         got = run_delay_point(bridge, TAU)
     # The same plane's nonlinear part through the masks, built apart.
     want: dict[str, list[np.ndarray]] = {"win": [], "axis": []}
@@ -65,21 +76,45 @@ def test_a_scan_collects_through_the_exact_discs(exact_setup, tiny_setup):
     assert not np.allclose(got["i_omega_win"][-1], rendered["i_omega_win"][-1])
 
 
-def test_the_exact_discs_refuse_solprops_statistics(exact_setup):
-    with pytest.raises(ConfigError, match="exact_windows needs reduction='host'"):
-        build_bridge(exact_setup, ZSAVE, H, backend=TEST_BACKEND, reduction="solprop")
-    # Asking for the host outright is the same as leaving it to "auto".
+@pytest.mark.parametrize(
+    "config",
+    # The SD windows sit at three times the boxcar's offset: on 96 samples their discs
+    # reach the grid's Nyquist limit at the band's blue end (refused below), on 128 not.
+    [tiny_config(exact_windows=True), sd_config(exact_windows=True, n_transverse=128)],
+    ids=["tg", "sd"],
+)
+def test_solprop_collects_the_exact_discs_as_the_host_does(config):
+    setup = build_setup(config)
+    with build_bridge(setup, ZSAVE, H, backend=TEST_BACKEND) as bridge:
+        assert bridge.reduction == "solprop"  # "auto" takes solprop's exact discs
+        assert bridge.exact is None and bridge.tables is None
+        got = run_delay_point(bridge, TAU)
     with build_bridge(
-        exact_setup, ZSAVE, H, backend=TEST_BACKEND, reduction="host"
+        setup, ZSAVE, H, backend=TEST_BACKEND, reduction="host"
     ) as bridge:
-        assert bridge.reduction == "host" and bridge.exact is not None
+        want = run_delay_point(bridge, TAU)
+    for key in ("i_omega_win", "i_omega_reimaged", "i_omega_full"):
+        error = np.abs(got[key] - want[key]).max() / np.abs(want[key]).max()
+        assert error <= AGREEMENT, key
+    # At the entrance nothing has been generated, and solprop's N is exactly zero.
+    assert np.all(got["i_omega_win"][0] == 0.0)
+    assert np.all(got["i_omega_reimaged"][0] == 0.0)
+
+
+@pytest.mark.parametrize("reduction", ["host", "solprop"])
+def test_a_disc_beyond_the_nyquist_limit_is_refused(reduction):
+    setup = build_setup(sd_config(exact_windows=True))  # 96 samples
+    with pytest.raises(ConfigError, match="window 1's exact disc reaches"):
+        build_bridge(setup, ZSAVE, H, backend=TEST_BACKEND, reduction=reduction)
 
 
 def test_the_memory_budget_counts_the_exact_windows(exact_setup, tiny_setup):
-    budget = memory_budget(exact_setup, ZSAVE, H, backend="numpy_ref")
+    budget = memory_budget(exact_setup, ZSAVE, H, backend="numpy_ref", reduction="host")
     plain = memory_budget(tiny_setup, ZSAVE, H, backend="numpy_ref", reduction="host")
     n, volume = exact_setup.sgrid.n, budget.field_volume
-    with build_bridge(exact_setup, ZSAVE, H, backend="numpy_ref") as bridge:
+    with build_bridge(
+        exact_setup, ZSAVE, H, backend="numpy_ref", reduction="host"
+    ) as bridge:
         assert bridge.exact is not None
         assert budget.exact_masks == bridge.exact.masks.nbytes
         assert bridge.exact.masks.shape[1:] == (len(exact_setup.windows), n, n)
@@ -87,3 +122,9 @@ def test_the_memory_budget_counts_the_exact_windows(exact_setup, tiny_setup):
     assert budget.peak == plain.peak + budget.exact_masks + 3 * volume
     assert "exact window masks" in budget.report()
     assert plain.exact_masks == 0 and "exact" not in plain.report()
+
+
+def test_solprops_exact_discs_are_in_its_own_ledger(exact_setup):
+    budget = memory_budget(exact_setup, ZSAVE, H, backend=TEST_BACKEND)
+    assert budget.exact_masks == budget.exact_input == budget.exact_plane == 0
+    assert "far_field_exact_weights" in budget.engine

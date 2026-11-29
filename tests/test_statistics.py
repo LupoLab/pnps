@@ -94,6 +94,30 @@ def test_hard_windows_carry_no_edges():
     assert aperture_set(windows).edges is None
 
 
+def test_exact_windows_are_solprops_exact_discs_on_the_nonlinear_field():
+    apertures = aperture_set(_windows("rcos", "quadrature"), exact=True)
+    assert apertures.row_profiles == ("exact", "exact")
+    assert (apertures.weighting, apertures.field) == ("amplitude", "nonlinear")
+    assert apertures.edges is None
+    # Any rendering becomes its hard disc, even one solprop cannot express.
+    area = (WindowSpec(-1e-3, -1e-3, 1e-3, 0.1, "area", 4.0),)
+    assert statistics_refusal(area, exact=True) is None
+    assert aperture_set(area, exact=True).row_profiles == ("exact",)
+    # The SD signal half-plane joins the set and reduces the same field.
+    sd = aperture_set(_windows("rcos", "quadrature"), (2e-3, 0.1), exact=True)
+    assert sd.row_profiles == ("exact", "exact", "hard")
+    assert sd.field == "nonlinear" and sd.edges is None
+
+
+def test_achromatic_windows_cannot_be_exact_discs():
+    windows = (
+        replace(_windows("rcos", "quadrature")[0], achromatic_wavelength=260e-9),
+    )
+    assert "achromatic" in (statistics_refusal(windows, exact=True) or "")
+    with pytest.raises(ValueError, match="reduction = 'host'"):
+        aperture_set(windows, exact=True)
+
+
 @pytest.mark.parametrize(
     ("windows", "match"),
     [

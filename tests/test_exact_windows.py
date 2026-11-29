@@ -18,6 +18,7 @@ from pnps.exact_windows import (
     ExactWindows,
     disc_transform,
     exact_window_spectra,
+    nyquist_reach,
     wrap_share,
 )
 from pnps.extraction import WindowSpec
@@ -292,3 +293,18 @@ def test_a_bin_off_the_band_collects_nothing(grid):
         state, grid, omega, np.zeros(1, dtype=complex), (window,), bins=np.array([0])
     )
     assert energy[0, 0] == 0.0 and axis[0, 0] == 0.0
+
+
+def test_a_disc_reaching_the_nyquist_limit_is_named(grid):
+    limit = np.pi / grid.delta_x
+    omega = np.array([4e15, 6e15])
+    # Centred at 0.6 pi/dx with radius 0.3 pi/dx at the first frequency, the disc
+    # stays inside the grid there and reaches 1.35 pi/dx at the second.
+    window = _window(omega[0], 0.3 * limit, (0.0, 0.6 * limit))
+    assert nyquist_reach(grid, omega[:1], (window,)) is None
+    reason = nyquist_reach(grid, omega, (window, window)) or ""
+    assert reason.startswith("window 1's exact disc reaches")
+    assert f"{2 * np.pi * c / omega[1] * 1e9:.1f} nm down" in reason
+    # Frozen at the first frequency, the achromatic window never grows.
+    frozen = replace(window, achromatic_wavelength=2 * np.pi * c / omega[0])
+    assert nyquist_reach(grid, omega, (frozen,)) is None

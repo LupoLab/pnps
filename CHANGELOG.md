@@ -10,8 +10,12 @@ All notable changes to pnps are recorded here. The format follows
 ### Added
 
 - `Config.exact_windows` collects a scan's windowed spectra through each window's exact
-  hard disc, applied on the host to the nonlinear part of every plane, in place of its
-  rendering on the momentum grid; the memory budget counts its masks and the held input.
+  hard disc, applied to the nonlinear part of every plane, in place of its rendering on the
+  momentum grid. With the solprop reduction (what `reduction='auto'` resolves to) solprop
+  does it on its backend, as apertures with the `exact` profile on the `nonlinear` field
+  (its SEP 53), so a GPU run keeps its speed and no field leaves the device. With
+  `reduction='host'` this package does it with its own masks, the reference; the memory
+  budget then counts the masks and the held input. A window whose disc reaches the grid's Nyquist limit on the band is refused.
 - `pnps.exact_windows.ExactWindows` integrates the nonlinear part of a plane exactly over
   each window's hard disc, on the run's own grid, as one precomputed mask per window and
   frequency (`exact_window_spectra` is its one-plane form), with `wrap_share` to check the
@@ -39,6 +43,8 @@ All notable changes to pnps are recorded here. The format follows
   measurements are in `docs/dev/numerics.md`.
 - The order rung of the validation ladder reads the march through the default compact
   windows from 0.156 µm and asks that the error fall at least at the march's order.
+- pnps now requires solprop 0.4 or later, whose far-field apertures can reduce the nonlinear
+  part of the field through exact hard discs (its SEP 53): `Config.exact_windows` uses them.
 
 ### Changed (breaking)
 
