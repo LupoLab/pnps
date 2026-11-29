@@ -186,6 +186,15 @@ class Config:
         expensive part on a device. ``'auto'`` (the default) takes ``'solprop'``
         whenever solprop accepts the windows without a warning
         (:func:`pnps.statistics.statistics_unavailable`) and ``'host'`` otherwise.
+    exact_windows : bool
+        Collect the windowed spectra (``i_omega_win``, ``i_omega_reimaged``) through
+        each window's exact hard disc (:class:`pnps.exact_windows.ExactWindows`)
+        instead of its rendering on the momentum grid, which misses the hard disc
+        by up to a few 1e-3 of the trace's peak for windows spanning a few bins
+        (``docs/windows.md``). The exact disc applies to the nonlinear part of each
+        plane, so it needs the host reduction (``'auto'`` resolves to it), holds the
+        input state for the subtraction, and holds one mask per window and band
+        frequency, ``n_windows * n_band * n^2`` doubles. Off by default.
     """
 
     lam0: float
@@ -219,6 +228,7 @@ class Config:
     transverse_monitor: bool = True
     stepper: Literal["dopri5", "rk4ip"] = "rk4ip"
     reduction: Literal["auto", "host", "solprop"] = "auto"
+    exact_windows: bool = False
 
 
 @dataclass(frozen=True)
