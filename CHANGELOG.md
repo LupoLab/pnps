@@ -7,6 +7,84 @@ All notable changes to pnps are recorded here. The format follows
 
 ## Unreleased
 
+## [0.2.0] - 2026-11-29
+
+Collection windows integrated exactly over their hard discs, on solprop's backend, and
+recorded as such in the scan file; the step certified on the signal; a photon-number
+stability check; and accurate mask defaults, which change computed traces. Requires
+solprop 0.4.
+
+### Added
+
+- `Config.exact_windows` collects a scan's windowed spectra through each window's exact
+  hard disc, applied to the nonlinear part of every plane, in place of its rendering on the
+  momentum grid. With the solprop reduction (what `reduction='auto'` resolves to) solprop
+  does it on its backend, as apertures with the `exact` profile on the `nonlinear` field
+  (its SEP 53), so a GPU run keeps its speed and no field leaves the device. With
+  `reduction='host'` this package does it with its own masks, the reference; the memory
+  budget then counts the masks and the held input. A window whose disc reaches the grid's
+  Nyquist limit on the band is refused.
+- `pnps.exact_windows.ExactWindows` integrates the nonlinear part of a plane exactly over
+  each window's hard disc, on the run's own grid, as one precomputed mask per window and
+  frequency (`exact_window_spectra` is its one-plane form), with `wrap_share` to check the
+  compact support it relies on; `examples/window_accuracy.py` measures each window's
+  quadrature against it and against padded references, and
+  `examples/step_certification.py` separates the step's effect on the linear and the
+  nonlinear parts of the field.
+- `pnps.calibrate.richardson_table` gives the step-calibration differences per save plane,
+  window and observable, with the peaks and each plane's `alias_fraction`;
+  `richardson_metric` is its worst entry.
+- `pnps.simulate.visit_nonlinear` streams a delay point plane by plane with the field's
+  nonlinear part, the field minus the linearly propagated input, and
+  `pnps.bridge.Bridge.visit` streams the planes of any input, one at a time.
+- With `Config.exact_windows` the scan file records the collected windows: each
+  `window_def*_apod` is `"hard"` (`_apod_param` 0, `_weighting` `"quadrature"`), so a reader
+  that rebuilds the aperture from these records builds the disc. New `/grid` scalars
+  `exact_windows` (0 or 1) and `window_field` (`"nonlinear"` or `"total"`) say what the
+  windows hold, and the configured rendering is kept as `window_def*_configured_apod`,
+  `_configured_apod_param` and `_configured_weighting`. An exact window that overlaps the
+  far field of an input hole emits a `pnps.exceptions.WindowOverlapWarning`, since it
+  leaves out the transmitted input light a detector there would see.
+
+### Changed
+
+- The check that stops a run as numerically unstable now watches the photon number,
+  `sum eta |E|^2 / omega`, not the energy. The envelope Kerr and Raman responses conserve
+  the photon number while moving the energy in proportion to the nonlinear phase (a blue
+  shift of 8.4e-8 per radian for the 1 fs PNPS input), so no fixed energy bound was both
+  tight and safe: 1e-9 stopped sound runs and 1e-6 would stop one near 12 rad. Between two
+  save planes the photon number may now grow only by rounding plus `1e-2 (Gamma h)^2` per
+  step of length `h` (`Bridge.photon_allowance`), with `Gamma` the configuration's peak
+  nonlinear wavenumber, new as `pnps.bridge.peak_kerr_rate` and `Bridge.kerr_rate`. The
+  measurements are in `docs/dev/numerics.md`.
+- The order rung of the validation ladder reads the march through the default compact
+  windows from 0.156 µm and asks that the error fall at least at the march's order.
+- pnps now requires solprop 0.4 or later, whose far-field apertures can reduce the nonlinear
+  part of the field through exact hard discs (its SEP 53): `Config.exact_windows` uses them.
+
+### Changed (breaking)
+
+- The masks default to their accurate renderings, the ones `docs/windows.md` recommends:
+  input holes are the exact hard aperture (`Config.apod="area"`, `apod_param=4.0`, in
+  place of a supergaussian of order 16, which passed 86 % of a 1 mm hole), and collection
+  windows are a raised-cosine edge two momentum bins wide used as a quadrature weight
+  (`WindowSpec.apod="rcos"`, `weighting="quadrature"`, in place of a three-pixel tanh
+  amplitude filter, whose two observables described effective apertures from 0.74 to 1.12
+  of the nominal one). Traces computed with the defaults change. To keep the previous
+  rendering, set `apod="supergauss", apod_param=16.0` on `Config` and
+  `apod="tanh", weighting="amplitude"` on each `WindowSpec`; a Planck edge, which lies
+  outside the hole, now needs `weighting="amplitude"` given explicitly.
+
+### Fixed
+
+- A run started with OpenMP's thread binding in the environment (`OMP_PROC_BIND`,
+  `OMP_PLACES`) no longer runs on one core. Starting solprop's native backend under binding
+  pins the main thread to one CPU, and numba's pool and the march then ran on it: five
+  times slower per step at the production shape on 16 cores. pnps now restores the
+  thread's CPUs and emits a `ThreadBindingWarning` (`pnps.kernels.release_main_thread`).
+  The example Slurm script no longer sets the binding, and the README and the manual's
+  clusters, engine and performance pages say to leave it unset.
+
 ## [0.1.0] - 2026-11-29
 
 The first public release, and an experimental one: a forward model of PNPS (TG-FROG and
