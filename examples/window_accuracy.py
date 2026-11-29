@@ -282,17 +282,107 @@ def measure_delay(study: Study, tau: float) -> dict[str, np.ndarray]:
     return {key: np.array(values) for key, values in record.items()}
 
 
+def report(out: Path, target: float = 3e-5) -> dict[str, Any]:
+    """Print and return each window's quadrature error from a finished study.
+
+    The truth is the exact hard disc where the study recorded it, otherwise the finest
+    padded reference. Errors are over the trace's peak: the truth's largest value over
+    the delays and the band, per plane and window. The frequency-only part is what one
+    gain per frequency, fitted over the delays, absorbs; the rest depends on delay.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        The study's output directory.
+    target : float
+        The accuracy asked for, over the trace's peak.
+
+    Returns
+    -------
+    dict
+        Per observable, the tables printed: for each plane and window the maximum and
+        rms error, and the same after the per-frequency gain.
+    """
+    data = [np.load(path) for path in sorted(out.glob("tau*.npz"))]
+    keys = data[0].files
+    pads = sorted(
+        int(k[3:-4]) for k in keys if k.startswith("ref") and k.endswith("_win")
+    )
+    truth_name = "exact" if "exact_win" in keys else f"ref{pads[-1]}"
+    z, diam = data[0]["z"], data[0]["diam"]
+    taus = [float(x["tau"]) for x in data]
+    print(
+        f"{len(data)} delays {[round(t * 1e15, 2) for t in taus]} fs; "
+        f"truth: {truth_name}"
+    )
+    if "wrap_share" in keys:
+        print(
+            "largest share of N beyond half the box: "
+            f"{max(float(np.max(x['wrap_share'])) for x in data):.2e}"
+        )
+    if "exact_seconds" in keys:
+        print(
+            "exact quadrature: "
+            f"{np.mean([x['exact_seconds'] for x in data]):.1f} s per plane"
+        )
+    summary: dict[str, Any] = {"truth": truth_name, "taus": taus}
+    for obs in ("win", "axis"):
+        truth = np.array([x[f"{truth_name}_{obs}"] for x in data])  # (tau, z, w, nu)
+        peak = np.max(np.abs(truth), axis=(0, 3))
+        rows = []
+        for name in ["run", *[f"ref{p}" for p in pads if f"ref{p}" != truth_name]]:
+            got = np.array([x[f"{name}_{obs}"] for x in data])
+            err = (got - truth) / peak[None, :, :, None]
+            # One gain per frequency (and plane and window), fitted over the delays.
+            gain = np.sum(got * truth, axis=0) / np.maximum(
+                np.sum(truth**2, axis=0), 1e-300
+            )
+            rest = (got - gain[None] * truth) / peak[None, :, :, None]
+            for iz in range(len(z)):
+                for iw in range(len(diam)):
+                    e, r = err[:, iz, iw], rest[:, iz, iw]
+                    rows.append({
+                        "rendering": name, "z_um": float(z[iz] * 1e6),
+                        "diam_mm": float(diam[iw] * 1e3),
+                        "max": float(np.max(np.abs(e))),
+                        "rms": float(np.sqrt(np.mean(e**2))),
+                        "max_after_gain": float(np.max(np.abs(r))),
+                        "rms_after_gain": float(np.sqrt(np.mean(r**2))),
+                    })  # fmt: skip
+        print(
+            f"\n{obs}: error over the trace peak "
+            "(max / rms; after a per-frequency gain)"
+        )
+        for row in rows:
+            flag = "" if row["max"] < target else "  above target"
+            print(
+                f"  {row['rendering']:6s} z {row['z_um']:5.1f} um  "
+                f"D {row['diam_mm']:4.2f} mm  "
+                f"{row['max']:.1e} / {row['rms']:.1e};  {row['max_after_gain']:.1e} / "
+                f"{row['rms_after_gain']:.1e}{flag}"
+            )
+        summary[obs] = rows
+    return summary
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    parser.add_argument("run", type=Path, help="a pnps run file (TOML)")
-    parser.add_argument("--taus", type=float, nargs="+", required=True)
-    parser.add_argument("--planes", type=float, nargs="+", required=True, help="m")
+    parser.add_argument("run", type=Path, nargs="?", help="a pnps run file (TOML)")
+    parser.add_argument("--taus", type=float, nargs="+")
+    parser.add_argument("--planes", type=float, nargs="+", help="m")
+    parser.add_argument("--report", type=Path, help="summarise a finished study")
     parser.add_argument("--pads", type=int, nargs="*", default=[4, 8])
     parser.add_argument("--h", type=float, default=None, help="step, m (run file's)")
     parser.add_argument("--band", type=float, nargs=2, default=[190e-9, 400e-9])
     parser.add_argument("--backend", default="auto")
     parser.add_argument("--out", type=Path, default=Path("window_accuracy"))
     args = parser.parse_args()
+    if args.report is not None:
+        summary = report(args.report)
+        (args.report / "report.json").write_text(json.dumps(summary, indent=1))
+        return
+    if args.run is None or not args.taus or not args.planes:
+        parser.error("a run file, --taus and --planes are needed to measure")
 
     run = load_run(args.run)
     setup = build_setup(run.config)

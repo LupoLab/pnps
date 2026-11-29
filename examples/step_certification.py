@@ -85,6 +85,84 @@ def summarise(
         )
 
 
+def report(out: Path, target: float = 3e-5) -> dict[str, Any]:
+    """Print and return the step table of a finished study.
+
+    For the run's windows, each part, each plane and window: the largest change of each
+    windowed spectrum between successive steps over the trace's peak (the finest run's
+    whole field, its largest value over the delays and the band), the observed orders,
+    and the largest step whose change stays below ``target`` everywhere.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        The study's output directory.
+    target : float
+        The accuracy asked for, over the trace's peak.
+
+    Returns
+    -------
+    dict
+        The tables printed.
+    """
+    data = [np.load(path) for path in sorted(out.glob("tau*.npz"))]
+    steps = [float(h) for h in data[0]["steps"]]
+    z = data[0]["z"]
+    taus = [float(x["tau"]) for x in data]
+    print(
+        f"{len(data)} delays {[round(t * 1e15, 2) for t in taus]} fs; steps {steps} m"
+    )
+    alias = max(float(np.max(x["alias_fraction"])) for x in data)
+    print(f"largest alias_fraction: {alias:.2e}")
+    seconds = np.mean([x["seconds"] for x in data], axis=0)
+    print(
+        "seconds per delay point and step: " + ", ".join(f"{s_:.0f}" for s_ in seconds)
+    )
+    summary: dict[str, Any] = {"steps": steps, "taus": taus, "alias_fraction": alias}
+    for obs in OBSERVABLES:
+        full = np.array([x[f"run__full__{obs}"] for x in data])  # (tau, h, z, w, nu)
+        peak = np.max(np.abs(full[:, -1]), axis=(0, 3))  # (z, w)
+        peak = np.where(peak > 0, peak, np.inf)
+        for part in PARTS:
+            spectra = np.array([x[f"run__{part}__{obs}"] for x in data])
+            change = (
+                np.max(np.abs(np.diff(spectra, axis=1)), axis=(0, 4)) / peak
+            )  # (h-1, z, w)
+            worst = np.max(change, axis=(1, 2))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                orders = np.log2(worst[:-1] / worst[1:]) / np.log2(
+                    np.array(steps[:-2]) / np.array(steps[1:-1])
+                )
+            ok = [h for h, d in zip(steps[:-1], worst, strict=True) if d < target]
+            print(
+                f"{obs:16s} {part:9s} worst change: "
+                + " ".join(f"{d:.1e}" for d in worst)
+                + "  orders: "
+                + " ".join(f"{o:.2f}" for o in orders)
+                + f"  largest step under {target:.0e}: "
+                + f"{max(ok) * 1e6 if ok else None} um"
+            )
+            summary[f"{obs}/{part}"] = {
+                "worst": worst.tolist(), "orders": orders.tolist(),
+                "per_plane_window": change.tolist(),
+            }  # fmt: skip
+        # Per window and plane, the whole field: where the step is limited.
+        change = np.max(np.abs(np.diff(full, axis=1)), axis=(0, 4)) / peak
+        print(f"  {obs} whole field, per window (max over planes) for each step pair:")
+        for iw in range(change.shape[2]):
+            print(
+                f"    window {iw}: "
+                + " ".join(f"{d:.1e}" for d in np.max(change[:, :, iw], axis=1))
+            )
+        print(f"  {obs} whole field, per plane (max over windows) for each step pair:")
+        for iz in range(len(z)):
+            print(
+                f"    z {z[iz] * 1e6:5.1f} um: "
+                + " ".join(f"{d:.1e}" for d in np.max(change[:, iz, :], axis=1))
+            )
+    return summary
+
+
 def reduce_run(
     setup: Setup,
     renderings: dict[str, tuple[WindowSpec, ...]],
@@ -147,13 +225,20 @@ BACKEND = "auto"
 def main() -> None:
     global BACKEND  # noqa: PLW0603 - a script's one setting, read by reduce_run
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
-    parser.add_argument("run", type=Path, help="a pnps run file (TOML)")
-    parser.add_argument("--taus", type=float, nargs="+", required=True)
-    parser.add_argument("--steps", type=float, nargs="+", required=True, help="m")
+    parser.add_argument("run", type=Path, nargs="?", help="a pnps run file (TOML)")
+    parser.add_argument("--taus", type=float, nargs="+")
+    parser.add_argument("--steps", type=float, nargs="+", help="m")
+    parser.add_argument("--report", type=Path, help="summarise a finished study")
     parser.add_argument("--zsave", type=float, nargs="+", default=None)
     parser.add_argument("--backend", default="auto")
     parser.add_argument("--out", type=Path, default=Path("step_certification"))
     args = parser.parse_args()
+    if args.report is not None:
+        summary = report(args.report)
+        (args.report / "report.json").write_text(json.dumps(summary, indent=1))
+        return
+    if args.run is None or not args.taus or not args.steps:
+        parser.error("a run file, --taus and --steps are needed to measure")
     BACKEND = args.backend
 
     run = load_run(args.run)
