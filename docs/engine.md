@@ -47,6 +47,18 @@ The time window's guards are not watched: the lap budget lets walked-off light f
 the window by design and removes only what would wrap onto the pulse, and `lap_lost`
 reports what it removes ({doc}`model`).
 
+This package checks every plane itself. The envelope Kerr and Raman responses conserve
+the photon number $\sum \eta |E|^2 / \omega$ and every absorber removes photons, so a
+run whose photon number grows between two planes by more than the march can account for
+stops with an {class}`~pnps.exceptions.EngineError` (numerical instability). The
+allowance, {meth}`pnps.bridge.Bridge.photon_allowance`, is rounding plus $10^{-2}
+(\Gamma h)^2$ per step of length $h$, with $\Gamma$ the configuration's peak nonlinear
+wavenumber $k_0 n_2 I$ ({func}`pnps.bridge.peak_kerr_rate`, recorded as
+`Bridge.kerr_rate`; its product with the slab bounds the B-integral). The energy is
+not checked: the Kerr response raises it by about $8\times10^{-8}$ of the nonlinear
+phase, a photon-conserving blue shift ({doc}`dev/numerics`, "Photon number and the
+growth guard").
+
 With the `dopri5` stepper, solprop logs a warning at a plane whose replayed steps
 recorded an error norm above one: the step is coarse for the tolerance the norm is
 scaled by. A replay accepts every step, and this package certifies the step on the

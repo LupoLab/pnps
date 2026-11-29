@@ -46,6 +46,7 @@ from typing import Literal
 
 import numpy as np
 from jaxtyping import Complex, Float
+from scipy.constants import c, epsilon_0
 from solprop import __version__ as solprop_version
 from solprop import boundaries
 from solprop.backends.protocol import Backend
@@ -77,6 +78,8 @@ from pnps.materials import (
     SILICA_BUNDLE,
     beta0_ref,
     beta1_ref,
+    silica_index,
+    silica_k2,
     silica_medium,
 )
 from pnps.observables import Observation
@@ -101,6 +104,7 @@ __all__ = [
     "bridge_tables",
     "build_bridge",
     "check_grid_rule",
+    "peak_kerr_rate",
 ]
 
 logger = logging.getLogger(__name__)
@@ -115,9 +119,15 @@ Reduction = Literal["host", "solprop"]
 #: (:func:`pnps.statistics.statistics_unavailable`) and ``"host"`` otherwise.
 ReductionChoice = Literal["auto", "host", "solprop"]
 
-#: The relative energy growth between the first plane and any later one taken as a
-#: numerical instability (:meth:`Bridge.march`).
-_GROWTH_BOUND = 1e-6
+#: The march's photon-number coefficient: one Runge-Kutta step of length h may add at
+#: most this times ``(kerr_rate * h)**2`` to the relative photon number
+#: (:meth:`Bridge.photon_allowance`). The measurement it rests on is in
+#: ``docs/dev/numerics.md``, "Photon number and the growth guard".
+_MARCH_PHOTON_COEFFICIENT = 1e-2
+
+#: Transforms per step that bound the march's rounding: two per stage of DOPRI5's seven
+#: (RK4IP has four), and one for the combination of the stages.
+_TRANSFORMS_PER_STEP = 15
 
 #: The tableau each stepper's replayed Runge-Kutta march uses, recorded in every file.
 TABLEAUS: dict[str, str] = {"rk4ip": "RK4IP", "dopri5": "DOPRI5"}
@@ -163,6 +173,11 @@ class Bridge:
     chi3 : float
         The total chi3 given to solprop, m^2/V^2 (``setup.chi3``). With Raman the Kerr
         response holds ``1 - f_R`` of it and the Raman response ``f_R``.
+    kerr_rate : float
+        The peak nonlinear wavenumber ``k0 n2 I`` of this configuration's input,
+        which no delay or plane exceeds, 1/m (:func:`peak_kerr_rate`); zero for a
+        linear bridge.
+        It scales the march's photon-number allowance (:meth:`photon_allowance`).
     grid : solprop.grid.EnvelopeGrid
         The temporal grid.
     space : solprop.grid.FreeGrid
@@ -208,6 +223,7 @@ class Bridge:
     zsave: Float[np.ndarray, " n_z"]
     h_target: float
     chi3: float
+    kerr_rate: float
     grid: EnvelopeGrid
     space: FreeGrid
     medium: SpatialMedium
@@ -299,8 +315,11 @@ class Bridge:
         ``"solprop"`` no field leaves solprop (unless the time-window edge
         diagnostic, which solprop cannot form, is asked for): the observables are
         its statistics in this package's units (:mod:`pnps.statistics`). The
-        energy is checked at every plane: it never grows in this lossy-or-conservative
-        propagation, so growth stops the run.
+        photon number ``sum eta |E|^2 / omega`` is checked at every plane: the
+        envelope Kerr and Raman responses conserve it and every absorber removes
+        it, so growth between two planes beyond the march's allowance
+        (:meth:`photon_allowance`) stops the run. The energy is not checked: the
+        Kerr response moves it physically, in proportion to the nonlinear phase.
 
         Parameters
         ----------
@@ -323,17 +342,19 @@ class Bridge:
         ConfigError
             If ``field0`` has the wrong shape, type or layout.
         EngineError
-            If the energy grows during propagation.
+            If the photon number grows between two planes by more than the march's
+            allowance.
         """
         n, nt = self.setup.sgrid.n, self.setup.tgrid.nt
         unspecified = self.stats_spec is None or self.scale is None
         if self.reduction == "solprop" and unspecified:
             raise EngineError("a solprop-reduction bridge was built without its spec")
         observed: list[tuple[float, Observation]] = []
+        photons: list[float] = []
         want_field = self.reduction == "host" or self.reducer.edge_diagnostic
 
         def reduce(z: float, plane: SavedPlane) -> None:
-            """Reduce the plane to its observables and check the energy.
+            """Reduce the plane to its observables and check the photon number.
 
             Parameters
             ----------
@@ -345,7 +366,8 @@ class Bridge:
             Raises
             ------
             EngineError
-                If the energy has grown since the first plane.
+                If the photon number has grown since the previous plane by more
+                than the march's allowance.
             """
             if self.reduction == "host":
                 obs = self.reducer.reduce(_field_of(plane).reshape(n, n, nt))
@@ -363,21 +385,93 @@ class Bridge:
                     edge,
                     signal_row=self.setup.cfg.geometry == "sd",
                 )
-            # An instability grows exponentially and passes this bound within a few
-            # steps. Lossless propagation itself moves the energy far less: the
-            # envelope Kerr exchange measured +7e-10 over 5 um at 1e-8 J on the test
-            # grid, converged in the step, so the bound sits well above that.
-            if observed and obs.energy > observed[0][1].energy * (1 + _GROWTH_BOUND):
-                raise EngineError(
-                    f"field energy grew at z = {z:.3g} m ({obs.energy:.6g} J from "
-                    f"{observed[0][1].energy:.6g} J): numerical instability"
-                )
+            count = _photon_number(obs.i_omega_beam, self.setup.tgrid.omega)
+            if observed:
+                z_previous, previous = observed[-1][0], photons[-1]
+                allowance = self.photon_allowance(z_previous, z)
+                if count - previous > allowance * previous:
+                    raise EngineError(
+                        f"photon number grew between z = {z_previous:.3g} m and "
+                        f"{z:.3g} m (to {count:.9g} from {previous:.9g}, in units of "
+                        f"the beam spectrum), beyond the march's relative allowance "
+                        f"{allowance:.3g}: numerical instability"
+                    )
             observed.append((z, obs))
+            photons.append(count)
 
         inputs = [field0]
         del field0
         self._run(inputs, reduce, tau=tau)
         return observed
+
+    def photon_allowance(self, z_start: float, z_end: float) -> float:
+        """Return how much the march may raise the photon number between two planes.
+
+        The relative growth of ``sum eta |E|^2 / omega`` that the fixed-step march and
+        rounding can produce over the steps between two schedule edges; growth beyond
+        it is a numerical instability (:meth:`observations`).
+
+        Parameters
+        ----------
+        z_start, z_end : float
+            Two schedule edges, m, ``z_start < z_end`` (two save positions).
+
+        Returns
+        -------
+        float
+            The allowed relative growth, dimensionless, ``>= 0``.
+        """
+        # Physics: the envelope Kerr response without third-harmonic generation, with
+        # solprop's coupling omega^2 / (2 c^2 eps0 Re k_z) and the measure
+        # eta = c Re k_z / omega, changes the photon number sum eta |E|^2 / omega at
+        # the rate sum Im(E* P_NL) / (c eps0), which is the time integral of
+        # Im(E* P_NL) over the grid and vanishes for P_NL = chi |E|^2 E and for a
+        # real Raman response alike (Parseval). Every absorber only removes photons.
+        # Only the march and rounding can add them.
+        #
+        # March. A step of the interaction picture with a unitary linear part
+        # conserves the photon number to first order in the Kerr rate exactly: each
+        # stage's increment is P_NL of a linearly propagated state, carried by the
+        # same unitary, so its first-order contribution is a sum of the conserving
+        # terms above. The error therefore starts at (kerr_rate * h)^2 per step
+        # (measured: quadratic in the pulse energy to 0.3 % over a factor 100). Its
+        # coefficient rises steeply while the step resolves the pulse's dispersion
+        # (about 1e6 /m of phase across the 1 fs pulse's band) and slowly once it
+        # does not. Measured on the test grid (docs/dev/numerics.md) for one step of
+        # 0.31 to 10 um, both tableaus, both layouts, Kerr and Raman, nonlinear
+        # phases from 0.009 to 0.9 rad, it is at most 1.45e-3 (SD, RK4IP, 10 um),
+        # rising 1.3 times per doubling of the step beyond 2.5 um: one step through
+        # a 40 um slab would reach 2.5e-3. The coefficient is four times that, for
+        # pulses and layouts not measured. kerr_rate is the peak rate of the input,
+        # which no plane exceeds, so summing over the steps can only overstate it.
+        steps = self.schedule.steps
+        edges = self.schedule.edges
+        tolerance = 1e-9 * float(edges[-1])  # edges are sums of steps
+        inside = (edges[:-1] >= z_start - tolerance) & (edges[1:] <= z_end + tolerance)
+        march = (
+            _MARCH_PHOTON_COEFFICIENT
+            * self.kerr_rate**2
+            * float(np.sum(steps[inside] ** 2))
+        )
+        # Rounding. A transform of M points moves the field's norm by a relative
+        # error growing as log2(M) eps, and the photon number by twice that; a step
+        # makes at most _TRANSFORMS_PER_STEP of them. Each plane's photon number is
+        # a sum of M positive terms, with a relative rounding error of standard
+        # deviation sqrt(M) eps (Higham, Accuracy and Stability of Numerical
+        # Algorithms, 2nd ed., 2002, ch. 4 and 24). Nothing here is worst case, but
+        # every term is counted: the linear test runs move the photon number by 2e-16
+        # over eight steps, against 1.5e-12 here.
+        cells = self.setup.sgrid.n**2 * self.setup.tgrid.nt
+        eps = float(np.finfo(np.float64).eps)
+        rounding = (
+            2.0
+            * eps
+            * (
+                _TRANSFORMS_PER_STEP * int(np.count_nonzero(inside)) * np.log2(cells)
+                + 2.0 * np.sqrt(cells)
+            )
+        )
+        return march + float(rounding)
 
     def _run(
         self,
@@ -646,6 +740,60 @@ def _field_of(plane: SavedPlane) -> Complex[np.ndarray, "n_columns n_pol n_omega
             f"solprop saved the plane at z = {plane.z:.6g} m without its field"
         )
     return plane.field
+
+
+def _photon_number(
+    beam: Float[np.ndarray, " n_omega"], omega: Float[np.ndarray, " n_omega"]
+) -> float:
+    """Return a plane's photon number, ``sum eta |E|^2 / omega``, in arbitrary units.
+
+    ``beam`` is the beam spectrum ``sum eta |E|^2`` per frequency bin
+    (``Observation.i_omega_beam``) and ``omega`` the absolute frequencies, rad/s; a
+    non-positive frequency carries no flux and is left out. Only ratios of it mean
+    anything (:meth:`Bridge.observations`).
+    """
+    live = omega > 0.0
+    return float(np.sum(beam[live] / omega[live]))
+
+
+def peak_kerr_rate(setup: Setup) -> float:
+    """Return the peak nonlinear wavenumber of a configuration's input.
+
+    ``k0 n2 I_peak`` at the carrier, with ``I_peak = n0 eps_0 c |e_peak|^2 / 2`` and
+    ``e_peak`` the coherent sum of the arms' on-axis field at the focal centre: the
+    arms' on-axis spectral amplitudes ``|A(omega)|``, each read from the beamlet's
+    on-axis spectrum (``Setup.beamlets.i_omega_beamlet_reimaged``, ``n(omega)
+    |A|^2`` near the axis), summed over frequency and arm (the triangle inequality).
+    A transform-limited input at zero delay attains it; any other delay or spectral
+    phase stays below it, and lossless linear propagation keeps every
+    ``|E(k, omega)|``, so no plane exceeds it until self-focusing does. Reading the
+    arms' admittance ``n cos(theta)`` as ``n`` leaves it ``theta^2 / 2`` low, 1e-4
+    for the PNPS holes. Its product with a length bounds that length's peak
+    nonlinear phase (the B-integral).
+
+    Parameters
+    ----------
+    setup : Setup
+        The configuration (:func:`pnps.setup.build_setup`).
+
+    Returns
+    -------
+    float
+        The rate, 1/m.
+    """
+    tgrid = setup.tgrid
+    omega = tgrid.omega
+    k2 = np.real(silica_k2(tgrid, absorption=setup.cfg.absorption))
+    live = (k2 > 0.0) & (omega > 0.0)
+    index = np.sqrt(np.where(live, k2, 1.0)) * c / np.where(omega > 0.0, omega, 1.0)
+    on_axis = np.clip(setup.beamlets.i_omega_beamlet_reimaged, 0.0, None)
+    amplitude = np.where(live, np.sqrt(on_axis / index), 0.0)
+    # A(omega) is a temporal DFT coefficient, so the field's peak is at most their
+    # sum over nt; the arms share the beamlet's spectrum.
+    e_peak = float(np.sum(setup.former.weights)) * float(np.sum(amplitude)) / tgrid.nt
+    omega0 = 2.0 * np.pi * c / setup.cfg.lam0
+    n0 = float(np.real(silica_index(np.array([omega0]), absorption=False)[0]))
+    return omega0 / c * setup.n2 * n0 * epsilon_0 * c / 2.0 * e_peak**2
 
 
 def _schedule_planes(
@@ -983,6 +1131,7 @@ def build_bridge(  # noqa: PLR0913 - the setup, schedule and engine overrides, a
         zsave=t.zsave,
         h_target=float(h_target),
         chi3=float(t.chi3),
+        kerr_rate=peak_kerr_rate(setup) if nonlinear else 0.0,
         grid=grid,
         space=space,
         medium=t.medium,
