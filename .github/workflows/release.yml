@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 John C. Travers and contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The release: pnps's sdist and wheel (pure Python), built and checked on every release
+# tag, and published to PyPI by trusted publishing once enabled. The recipe is
+# docs/dev/releasing.md.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  dist:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # hatch-vcs derives the version from the tag
+      # On a tag, the citation names the tag's version: a tag on a commit whose
+      # CITATION.cff still names the last release cannot publish.
+      - name: CITATION.cff names the tag's version
+        if: github.ref_type == 'tag'
+        run: |
+          cited=$(sed -n 's/^version: *//p' CITATION.cff | tr -d "\"'" | tr -d '[:space:]')
+          if [ "$cited" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::CITATION.cff names version '$cited', the tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - run: uv build --out-dir dist
+      # The distributions must name solprop as an ordinary requirement: a path or git
+      # source belongs to uv's development configuration, never to the metadata.
+      - name: Check the metadata
+        run: |
+          uvx twine check --strict dist/*
+          unzip -p dist/*.whl '*.dist-info/METADATA' > METADATA
+          cat METADATA | grep -E '^(Name|Version|Requires-Dist|License-Expression):'
+          ! grep -E '^Requires-Dist: .*(@ |file:|git\+)' METADATA
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pnps-dist
+          path: dist/*
+          if-no-files-found: error
+
+  # Trusted publishing to PyPI on a release tag, from the GitHub environment `pypi`.
+  # Guarded until the PyPI project, its trusted publisher and the environment exist and
+  # the repository variable PUBLISH is set to "true".
+  publish:
+    needs: [dist]
+    if: vars.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pnps/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pnps-dist
+          path: dist
+      - run: ls dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist

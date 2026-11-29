@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 John C. Travers and contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# LF everywhere, so a Windows checkout is byte-identical.
+* text=auto eol=lf
+
+*.h5 binary
+*.npz binary
+*.pdf binary
+*.png binary

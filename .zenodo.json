@@ -1,0 +1,27 @@
+{
+    "title": "pnps: forward model of PNPS pulse-measurement traces in bulk media",
+    "upload_type": "software",
+    "license": "GPL-3.0-or-later",
+    "description": "pnps simulates transient-grating and self-diffraction FROG traces of a real instrument from first principles: beamlets cut by chromatic mask holes cross in a fused-silica slab, the 3-D envelope propagation equation carries them through it (integrated by solprop), and the emergent four-wave-mixing signal is collected through chromatic windows, with the error controlled on the measured trace.",
+    "creators": [
+        {
+            "name": "Travers, John C.",
+            "affiliation": "Heriot-Watt University",
+            "orcid": "0000-0003-0350-9104"
+        },
+        {
+            "name": "Brahms, Christian",
+            "affiliation": "Heriot-Watt University",
+            "orcid": "0000-0002-8009-3547"
+        }
+    ],
+    "keywords": [
+        "ultrafast optics",
+        "pulse measurement",
+        "FROG",
+        "transient grating",
+        "self-diffraction",
+        "four-wave mixing",
+        "pulse propagation"
+    ]
+}

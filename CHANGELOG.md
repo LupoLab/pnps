@@ -1,0 +1,74 @@
+# Changelog
+
+All notable changes to pnps are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions come from git tags.
+
+<!-- start changelog -->
+
+## Unreleased
+
+The first public release: a forward model of PNPS (TG-FROG and self-diffraction FROG)
+traces in bulk media, with the propagation integrated by solprop.
+
+### Added
+
+- **The instrument.** The folded-boxcar transient-grating layout and the two-beam
+  self-diffraction layout (`Config.geometry`); hollow-capillary (HE11), Gaussian and
+  uniform illumination; chromatic input holes and collection windows with
+  supergaussian, tanh, raised-cosine, Planck and exact pixel-area edges, as amplitude
+  filters or quadrature weights, and achromatic windows as a diagnostic.
+- **Input pulses.** Transform-limited or chirped Gaussians, or a measured or simulated
+  field injected from a file, resampled exactly and centred, with its provenance
+  recorded.
+- **The model.** The 3-D envelope unidirectional propagation equation in fused silica,
+  integrated by solprop on its free-space route: dispersion, exact diffraction, the
+  Kerr effect and optionally the delayed Raman response, from optmat's silica model;
+  spectral and transverse-wavevector absorbers inside the exact linear operator, and a
+  group-delay lap budget in place of a time window.
+- **The measure of energy.** Energy is measured by the medium's axial Poynting flux,
+  as solprop measures it: the beam enters the slab keeping each component's flux, so
+  a stated pulse energy is the physical energy there, and every spectrum, energy and
+  absorbed power is the flux a spectrometer would receive.
+- **Runs on solprop's runner.** Every delay point runs through
+  `Simulation.runner()` with an output handler that reduces each plane as it is
+  saved, instead of driving the backend protocol by hand. The input is freed once
+  loaded and named by the configuration and the delay, not hashed. solprop's
+  boundary monitor watches the transverse edge (`Config.transverse_monitor`); the
+  time window stays the lap budget's.
+- **A transverse-aliasing reading.** Every plane records `alias_fraction`, the
+  share of the energy outside half the momentum span, where a cubic product of the
+  field folds back into its own band (solprop's reading,
+  [LupoLab/solprop#216](https://github.com/LupoLab/solprop/issues/216)), on the host
+  and in solprop's statistics alike.
+- **Self-diffraction on the device.** The SD signal region, the half of the mask
+  beyond the gate-side edge, is a half-plane row of solprop's aperture set, so an SD
+  run reduces with solprop's statistics like a TG one and copies no plane out. The
+  region keeps to air's light cone on both paths, the light that can leave the slab.
+- **What the lap budget removes.** Its absorption is reported apart from the band
+  edges' (`absorb_lap`, solprop's custom channel), and per delay as the energy per
+  frequency bin it removed over the slab (`lap_lost`, from an exact per-bin energy
+  balance between planes), with the whole beam's spectrum (`Iω_beam`) to set it
+  against: `lap_loss_share` gives a band's share. Building a configuration whose
+  window is too short for its band logs the band it keeps and the window that
+  would keep all of it (`required_trange`).
+- **Verified numerics.** A fixed, replayed step schedule with the low-storage RK4IP
+  march (or DOPRI5); Richardson step calibration and observed order on the measured
+  observables; a validation ladder of four rungs: exact linear parity with an
+  independent propagator, a first-Born computation of the signal (in both layouts),
+  the observed order, and the invariants.
+- **Scale.** solprop's native backend, on CPUs and on NVIDIA and AMD GPUs, with its
+  NumPy reference for checking; field-free save planes reduced by solprop's
+  statistics; sharded, resumable scans; TOML run files and the `pnps` command (`scan`,
+  `merge`, `budget`); a memory budget before launch, read from the backend's own ledger
+  (27 GiB at the production shape); every thread pool, this package's numba kernels
+  included, held within solprop's thread budget, so a container's CPU quota is
+  respected.
+- **Continuous integration and releases.** CI runs the whole gate on Linux, macOS and
+  Windows, a lane on solprop's NumPy reference backend and the dependency floors; the
+  release workflow builds, checks and (by trusted publishing) publishes the
+  distributions.
+- **Output.** HDF5 scan files in the layout the Croak retrieval package reads, with
+  the input and vignetted-beamlet truths, the engine's provenance and the silica model
+  used; `load_simulated_scan` to read them back.
+- **Dependencies.** solprop 0.3 or later, from PyPI, which brings its compiled backend,
+  solprop-native, with it (`pip install pnps`).

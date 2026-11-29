@@ -1,0 +1,303 @@
+# SPDX-FileCopyrightText: 2026 John C. Travers and contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[project]
+name = "pnps"
+description = "Forward model of PNPS pulse-measurement traces in bulk media"
+readme = "README.md"
+# The code is GPL; REUSE.toml records the licence of every file, and the documentation
+# is CC-BY-4.0.
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+# The same authors as CITATION.cff and .zenodo.json.
+authors = [
+    { name = "John C. Travers", email = "jtravs@gmail.com" },
+    { name = "Christian Brahms" },
+]
+requires-python = ">=3.14"
+dynamic = ["version"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.14",
+    "h5py>=3.11",
+    # The input former and the save-pass reduction are numba kernels.
+    "numba>=0.67",
+    # The propagation engine. Its compiled backend, solprop-native, comes with it.
+    "solprop>=0.3",
+    # Array annotations are evaluated at import time in every module (AGENTS.md, Types),
+    # so the annotation package is a runtime dependency; beartype (the checker) is dev-only.
+    "jaxtyping>=0.3.11",
+]
+
+[project.scripts]
+pnps = "pnps.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/LupoLab/pnps"
+Documentation = "https://pnps.readthedocs.io/en/stable/"
+Source = "https://github.com/LupoLab/pnps"
+Issues = "https://github.com/LupoLab/pnps/issues"
+Changelog = "https://github.com/LupoLab/pnps/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    # The type checker is pinned exactly, as solprop pins it: it releases weekly and an
+    # unpinned bump silently changes what "no new errors" means. Bump it in its own commit.
+    "basedpyright==1.39.10",
+    "beartype",
+    "pytest>=8",
+    "pytest-xdist",
+    "pytest-randomly",
+    "pytest-regressions",
+    "pytest-cov",
+    "hypothesis",
+    "poethepoet",
+    "codespell",
+    # `poe reuse`: every file declares its copyright and licence (REUSE.toml, SPDX headers).
+    "reuse[charset-normalizer]>=6.2",
+    "numpydoc>=1.9",
+    "sphinx>=8",
+    "myst-parser>=4",
+    "pydata-sphinx-theme",
+    "sphinx-gallery",
+    "matplotlib>=3.10.7",
+    "ruff>=0.16.6",
+]
+
+# ------------------------------------------------------------------- build / version
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+# Between tags the version is the next patch release's development version, such as
+# 0.1.1.devN after v0.1.0, from the commits since the last tag; without git metadata (an
+# archive of the tree) it is 0.0.0.
+fallback_version = "0.0.0"
+# Release tags only: another tag need not parse as a version (tests/test_release_tags.py).
+scm.git.describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--abbrev=40", "--match", "v*"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pnps"]
+
+[tool.hatch.build.targets.sdist]
+# What ships is listed, not everything in the tree: in a git worktree `.git` is a file,
+# hatchling then applies no `.gitignore`, and untracked files (agent state, coverage
+# data, notes) would ship. The excludes are the ignored build artefacts inside the
+# listed directories.
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/examples",
+    "/tools",
+    "/changelog.d",
+    "/LICENSES",
+    "/CHANGELOG.md",
+    "/CITATION.cff",
+    "/CONTRIBUTING.md",
+    "/LICENSE",
+    "/README.md",
+    "/REUSE.toml",
+    "/pyproject.toml",
+]
+exclude = [
+    "__pycache__",
+    "*.py[cod]",
+    ".hypothesis",
+    ".pytest_cache",
+    ".coverage*",
+    ".DS_Store",
+    "/docs/_build",
+    "/docs/api/generated",
+    "/docs/auto_examples",
+]
+
+# ------------------------------------------------------------------------------ ruff
+[tool.ruff]
+line-length = 88
+target-version = "py314"          # keep equal to requires-python
+src = ["src", "tests", "tools"]
+extend-exclude = ["docs/_build", "docs/auto_examples", "docs/api/generated"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",      # pycodestyle
+    "F",           # pyflakes (F403/F405 ban wildcard imports)
+    "I",           # isort
+    "N",           # pep8-naming
+    "D",           # pydocstyle -> the whole docstring section
+    "ANN",         # flake8-annotations -> "annotate every public signature"
+    "UP",          # pyupgrade -> X | None, built-in generics
+    "B",           # bugbear
+    "SIM",         # simplify
+    "C4",          # comprehensions
+    "PTH",         # use pathlib, not os.path
+    "T20",         # no print/pprint in library code
+    "TID",         # tidy imports (absolute only, below)
+    "RET",         # return consistency
+    "ARG",         # unused arguments
+    "PGH",         # PGH004 bans blanket `# noqa`
+    "NPY",         # NumPy-specific: NPY002 catches legacy np.random.seed
+    "PL",          # pylint subset; PLR0913 = too many arguments
+    "RUF",         # ruff-specific; RUF100 catches stale noqa
+]
+ignore = [
+    "PLR2004",     # magic values: too noisy in numerical code
+    "ANN401",      # allow a commented, confined `Any`
+    # jaxtyping shape specifications are strings that are deliberately not Python
+    # expressions (`Float[np.ndarray, " n_omega"]`), so pyflakes reads them as broken
+    # forward annotations; jaxtyping's own documentation requires this ignore.
+    "F722",        # forward-annotation-syntax-error: jaxtyping shape strings
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"              # auto-disables the D rules that conflict
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+known-first-party = ["pnps"]
+
+[tool.ruff.lint.pylint]
+max-args = 6                      # forces a config dataclass past this
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**"          = ["D", "ANN", "PLR2004", "ARG"]
+# Runnable scripts: command-line tools that print their results.
+"examples/**"       = ["D", "ANN", "T20", "E402"]
+"docs/conf.py"      = ["D", "ANN"]
+"docs/scripts/**"   = ["D", "ANN", "T20", "E402"]
+# The rolling release PR runs git and gh, by name, on the repository's own contents.
+"tools/update_release_notes.py" = ["S603", "S607"]
+
+# -------------------------------------------------------------------------- type check
+[tool.basedpyright]
+include = ["src", "tests", "examples", "tools"]
+typeCheckingMode = "standard"     # "strict" once the baseline is clean
+pythonVersion = "3.14"
+failOnWarnings = true
+# numba and h5py ship no stubs; prefer narrow ignores at the import.
+reportMissingTypeStubs = false
+
+# ------------------------------------------------------------------------------ pytest
+[tool.pytest.ini_options]
+testpaths = ["tests", "src"]      # src so --doctest-modules sees Examples
+# The ladder records its measured numbers with record_property, which needs the
+# legacy JUnit property format.
+junit_family = "legacy"
+addopts = "-ra --strict-markers --strict-config --doctest-modules -m 'not slow and not gpu and not benchmark'"
+filterwarnings = ["error"]        # add targeted `ignore::...` entries as needed
+markers = [
+    # The tiers, one marker each; a test carries at most one. Fast is the absence of a
+    # marker, and both fast and medium run in the default lane.
+    "medium: a short real run, seconds not milliseconds; in the default lane, and alone with `poe test-medium`",
+    "slow: full-size validation runs; not in the default or coverage lanes; `poe test-slow`",
+    "gpu: needs a device (a GPU build of solprop's native backend); run with -m gpu",
+    "benchmark: run by no lane at all; each says in its docstring how to run it by hand",
+]
+xfail_strict = true
+
+# ---------------------------------------------------------------------------- coverage
+[tool.coverage.run]
+source = ["pnps"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "@overload",
+    "raise NotImplementedError",
+    "^\\s*\\.\\.\\.$",   # Protocol and abstract method bodies
+]
+
+# ---------------------------------------------------------------------------- numpydoc
+[tool.numpydoc_validation]
+checks = ["all", "ES01", "SA01", "EX01", "GL01", "GL02"]   # "all" minus these: extended summary,
+# see-also and examples are optional; GL01/GL02 (quote placement) conflict with ruff's numpy style
+# Private names are left out: a dotted name with a single-underscore component (a private
+# module, class or function, or anything inside one) carries a short docstring, not the
+# public API's numpydoc sections (AGENTS.md, "Docstrings and comments").
+exclude = ['\.__init__$', '^test_', '(^|\.)_[^_]']
+
+# ----------------------------------------------------------------------------- codespell
+[tool.codespell]
+skip = "uv.lock,*.json,*.csv,*.h5,*.npz,*.pdf,*.js,*.css,*/_build/*,*/auto_examples/*,*/generated/*,*/.venv/*,*/.git/*"
+quiet-level = 3
+# "towin" is the scan files' oversampled-time key (To_win), as Croak reads it.
+ignore-words-list = "te,nd,towin"
+
+# --------------------------------------------------------------------------- task runner
+[tool.poe.tasks]
+lint-fix   = "ruff check --fix ."
+fmt        = "ruff format ."
+lint       = "ruff check ."
+types      = "basedpyright"
+docstrings = "python -m numpydoc lint src/pnps/*.py"
+spell      = "codespell"
+reuse      = "reuse lint"
+changelog-check = "python -m tools.release_notes check"
+changelog-preview = "python -m tools.release_notes preview"
+changelog-collect = "python -m tools.release_notes collect"
+test-medium = "pytest -m medium --durations=0"
+docs       = "sphinx-build -b html -W -n --keep-going docs docs/_build/html"
+# Python rather than `rm -rf`, so the task also runs on Windows.
+docs-clean = "python -c \"import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('docs/_build', 'docs/auto_examples', 'docs/api/generated')]\""
+
+# The test lanes run under xdist, one worker per core, with every thread pool at one
+# thread per worker so the workers do not fight over the same cores.
+# SOLPROP_NATIVE_THREADS is the native backend's own cap (OMP_NUM_THREADS does not set
+# it). NUMBA_NUM_THREADS is left alone: it is a ceiling, and setting it to one breaks
+# the numba kernels' thread-count assumptions.
+[tool.poe.tasks.test]
+cmd = "pytest -n auto --dist loadgroup"
+env = { OMP_PROC_BIND = "false", PYTHONUTF8 = "1", SOLPROP_NATIVE_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OMP_NUM_THREADS = "1" }
+help = "Default lane (fast and medium tiers) under xdist; plain `pytest` runs it serially."
+
+[tool.poe.tasks.test-reference]
+cmd = "pytest -n auto --dist loadgroup"
+env = { PNPS_TEST_BACKEND = "numpy_ref", PYTHONUTF8 = "1", SOLPROP_NATIVE_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OMP_NUM_THREADS = "1" }
+help = "The default lane on solprop's NumPy reference backend, in its own process."
+
+[tool.poe.tasks.test-slow]
+cmd = "pytest -m slow --durations=0"
+env = { PYTHONUTF8 = "1" }
+help = "Slow lane: full-size validation runs."
+
+# Coverage runs in two passes: the numba kernels interpreted (NUMBA_DISABLE_JIT) so their
+# bodies are counted, then everything else compiled, appending.
+[tool.poe.tasks.cov-kernels]
+cmd = "pytest tests/test_kernels.py tests/test_reduce_numba.py tests/test_form_input.py tests/test_planck_windows.py --cov --cov-report= --cov-fail-under=0 -p no:randomly -n auto --dist loadgroup"
+env = { PYTHONUTF8 = "1", NUMBA_DISABLE_JIT = "1", SOLPROP_NATIVE_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OMP_NUM_THREADS = "1" }
+help = "Coverage pass 1: the compiled kernels, run in the interpreter so they are counted."
+
+[tool.poe.tasks.cov-rest]
+cmd = "pytest --cov --cov-append --cov-report=term-missing --cov-report=xml --durations=25 -n auto --dist loadgroup"
+env = { PYTHONUTF8 = "1", SOLPROP_NATIVE_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1", OMP_NUM_THREADS = "1" }
+help = "Coverage pass 2: everything else, compiled; 100 % of the package required."
+
+[tool.poe.tasks.cov]
+sequence = ["cov-kernels", "cov-rest"]
+help = "Coverage lane: the kernel bodies interpreted, then the rest compiled."
+
+[tool.poe.tasks.check]
+sequence = ["lint-fix", "fmt", "lint", "types", "docstrings", "spell", "reuse", "changelog-check", "test", "docs"]
+help = "The definition-of-done gate, in order."
+
+[tool.poe.tasks.check-all]
+sequence = ["check", "test-reference"]
+help = "The whole gate: the default lane (native), then the reference lane."

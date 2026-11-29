@@ -1,0 +1,176 @@
+# Masks and collection windows
+
+The instrument has two masks: the input mask, whose holes cut the beamlets from the
+beam, and the output mask, whose holes are the collection windows in front of the
+spectrometer. Both are chromatic: a hole at mask-plane position $x$ passes the
+transverse wavevector $k_x = x\,\omega/(c z_m)$, so its footprint in momentum space
+scales with frequency. The collection windows are {class}`pnps.extraction.WindowSpec`
+values, centred where the signal appears ({func}`pnps.geometry.signal_centre`).
+
+A hole is a discontinuous function of mask-plane position, so *how* its edge
+is rendered onto the momentum grid is a modelling choice, not a detail. The
+choice matters twice over: once for the input beamlets, and once for the
+collection windows, where it is a different question with a different
+answer.
+
+## Why a hard hole cannot simply be point-sampled
+
+Sampling a function in $k$ is equivalent to periodising its transform in
+$x$. Point-sampling a hard disc therefore does not give the focal field of
+that aperture — it gives the *wrapped* focal field, with the Airy tails that
+run off the grid folded back on top of the beam. On the production grid
+(hole radius $\approx 15$ momentum bins, grid half-width $\approx 13$ Airy
+radii) that wrap is a $0.3$–$2\%$ perturbation of the focal amplitude,
+worst at the red end where the spot is largest. It also shows up as a
+Gauss-circle staircase in the transmitted energy: the pixel count inside the
+disc jumps by whole pixels as the chromatic mapping sweeps the edge.
+
+Smoothing the edge cures the wrap by making the focal field decay before it
+reaches the grid boundary, which is why the default masks are apodised.
+The price is that the aperture is no longer the nominal one.
+
+Constructing the exact Airy field analytically in real space and
+transforming it *does not* solve this. A dark signal corner requires the
+arm's momentum support to be compact, and truncating the Airy tails at the
+grid boundary destroys exactly that: the z = 0 leakage into the smallest
+collection window rises by seventeen orders of magnitude, from $10^{-20}$ of
+trace peak to $10^{-3}$. Compact support in $k$ and an untruncated Airy in
+$x$ are mutually exclusive on a periodic grid, so every usable construction
+is a momentum-space mask.
+
+## Input holes: pixel-area antialiasing
+
+`apod="area"` renders the hole as the fraction of each momentum pixel that
+falls inside it. It is the exact hard aperture, parameter-free, exactly
+compact in $k$, and it *discards* the focal energy that falls off the grid
+instead of wrapping it back onto the beam. Measured against the exact
+continuous Airy field of a uniformly illuminated hole, over the central
+three Airy radii:
+
+| input mask | 400 nm | 260 nm | 150 nm |
+|---|---|---|---|
+| `supergauss`, p = 16 | 2.40e-2 | 2.40e-2 | 2.40e-2 |
+| `hard` | 2.28e-2 | 6.58e-3 | 3.09e-3 |
+| `tanh`, w = 15 µm | 4.09e-3 | 1.95e-3 | 1.86e-3 |
+| `area` | 3.45e-3 | 1.58e-3 | 3.64e-4 |
+
+The supergaussian default passes only 86% of the nominal hole energy — an
+effective diameter of 0.93 mm for a 1 mm hole — where `area` passes 98%, the
+missing 2% being the Airy tail energy genuinely outside the grid. Note that
+the *shape* of the recorded beamlet truth is much less sensitive than this:
+the supergaussian factor is very nearly frequency-independent, so the
+vignetting shape it produces is within $9\times 10^{-4}$ of the exact hard
+aperture's, better than `hard` manages ($9.7\times 10^{-3}$, the staircase).
+
+## Collection windows: a quadrature weight, not a filter
+
+The collected-energy observable is $\sum_k |W E|^2 = \sum_k W^2 |E|^2$.
+That models a hole whose transmission really is graded. The instrument's
+hole is hard, and what is wanted is a quadrature rule for
+$\int_{\text{hole}} |E|^2$ — a weight that enters *once*, not squared.
+The distinction is not cosmetic. Because $W^2$ is not antisymmetric about
+the hole edge it under-counts the aperture, while the re-imaged observable,
+linear in $W$, over-counts it; with the default three-pixel tanh on the
+production grid,
+
+| aperture / nominal | 0.5 mm | 1.0 mm | 2.5 mm |
+|---|---|---|---|
+| collected energy, $\sum W^2$ | 0.735 | 0.837 | 0.927 |
+| re-imaged, $\sum W$ | 1.123 | 1.031 | 1.005 |
+| quadrature weight (either) | 1.0002 | 0.9999 | 1.0000 |
+
+so the two recorded traces describe different effective apertures, and both
+differ from the nominal one by an amount that varies with window size —
+directly distorting a window-size series.
+
+`WindowSpec.weighting="quadrature"` uses the profile as the weight for both
+observables. Any *antisymmetric* edge profile ($\phi(t) + \phi(-t) = 1$)
+is then unbiased in one dimension; in two dimensions the ring outside the
+nominal radius is longer than the ring inside, which
+{func}`pnps.beams.quadrature_holediam` removes analytically by shrinking the
+edge radius by the profile's second moment.
+
+The recommended profile is `"rcos"`, a raised cosine of half-width two
+momentum bins ({func}`pnps.beams.rcos_edge_default`). It is wide enough to
+sample smoothly — the residual spectral ripple is $3\times10^{-4}$ on the
+smallest window, $6\times10^{-5}$ at 1 mm and $4\times10^{-6}$ at 2.5 mm —
+and, being of *compact* support,
+it is exactly zero outside the hole. That last property matters more than it
+sounds: the default tanh window has exponential tails that bridge the
+250 µm gap between the 2.5 mm window edge and the nearest input arm, and
+those tails are the entire origin of that window's $1.8\times10^{-3}$ dark
+floor. With a compact weight the z = 0 corner is dark to floating-point
+zero, in every window.
+
+Two bins is a deliberate compromise: the support must clear the input arms
+across the whole simulation band, and the gap shrinks towards the red
+(13.4 bins at 150 nm, 7.7 at 260 nm, 5.0 at 400 nm, 3.35 at 600 nm). Three
+bins gives about half the ripple but no margin at the red edge.
+
+The residual ripple is set by how many momentum bins the window radius spans
+(7.7 for the smallest window here), and is the one thing a larger `r_max`
+would buy. Pixel-area weighting (`apod="area"`) is also exact in aperture
+and exactly compact, but its sampled radial profile is only continuous, not
+smooth, and it ripples several times more than the raised cosine; it is
+the right choice for the input amplitude mask, where no quadrature is
+involved, and the wrong one here.
+
+All the numbers in this section come from `examples/mask_study.py`, which
+measures them on the production transverse grid; the ripple figures depend
+mildly on the scan range and detrending, so read them as orders of
+magnitude rather than to two digits.
+
+Neither weighting is "the default because it is better": `"amplitude"` is the
+default so that scans recorded with the default windows keep one meaning. Choosing
+`"quadrature"` changes the definition of the recorded observables.
+
+## Choosing the renderings
+
+Two independent choices, described in the sections above:
+
+```python
+cfg = replace(
+    cfg,
+    apod="area",
+    apod_param=4.0,  # input holes: exact hard aperture,
+)  # antialiased 4x4 per momentum pixel
+windows = tuple(
+    replace(
+        w,
+        apod="rcos",
+        weighting="quadrature",
+        apod_param=rcos_edge_default(tgrid, sgrid, w.zmask, 2.0),
+    )
+    for w in cfg.windows
+)
+```
+
+Defaults are unchanged (`supergauss`/16 input holes, three-pixel `tanh`
+`"amplitude"` windows) so that recorded scans keep their meaning; the
+settings above are the accurate ones and change what the observables mean,
+so a scan that uses them is not comparable cell for cell with one that does not.
+`"area"` costs `p**2` times the mask arithmetic and is meant for the input holes, which are built once per setup — not for collection
+windows, which are evaluated at every save.
+
+## Planck edges and achromatic windows
+
+Two further options give smooth or frequency-independent collection windows, as
+properties of a {class}`pnps.extraction.WindowSpec` rather than as window types of
+their own:
+
+- `apod="planck"` with a width `apod_param = w` in m: transmission 1 inside the hole
+  and falling to 0 at `holediam/2 + w` with a C-infinity Planck taper — an edge
+  *outside* the nominal hole, so it is an amplitude filter, not a quadrature weight;
+- `achromatic_wavelength=λr`: the hole's momentum-space footprint frozen at the
+  wavelength `λr` for every frequency, removing the chromatic vignetting. A
+  diagnostic: no physical mask does this.
+
+Both agree with the closed-form Planck-tapered disc, chromatic or frozen, to 1e-12
+(`tests/test_planck_windows.py`). solprop's apertures are physical holes with its four profiles, so with either option
+`reduction="auto"` reduces the planes on the host.
+
+`examples/mask_study.py` measures the consequences of these choices on the
+production grid — the aperture each observable actually implements, the
+z = 0 leakage into the signal corner, and the spectral ripple each
+rendering imposes — and is the source of the numbers on this page.
+`examples/tgfrog_window_series.py` uses the recommended renderings.

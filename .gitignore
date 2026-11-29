@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 John C. Travers and contributors
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+docs/_build/
+*_collected*.h5
+dist/
+.DS_Store
+.coverage
+.coverage.*
+coverage.xml
+docs/api/generated/
+docs/scripts/_runs/
+injected_source.h5
