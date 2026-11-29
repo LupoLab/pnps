@@ -7,6 +7,13 @@ All notable changes to pnps are recorded here. The format follows
 
 ## Unreleased
 
+## [0.2.0] - 2026-11-29
+
+Collection windows integrated exactly over their hard discs, on solprop's backend, and
+recorded as such in the scan file; the step certified on the signal; a photon-number
+stability check; and accurate mask defaults, which change computed traces. Requires
+solprop 0.4.
+
 ### Added
 
 - `Config.exact_windows` collects a scan's windowed spectra through each window's exact
@@ -15,7 +22,8 @@ All notable changes to pnps are recorded here. The format follows
   does it on its backend, as apertures with the `exact` profile on the `nonlinear` field
   (its SEP 53), so a GPU run keeps its speed and no field leaves the device. With
   `reduction='host'` this package does it with its own masks, the reference; the memory
-  budget then counts the masks and the held input. A window whose disc reaches the grid's Nyquist limit on the band is refused.
+  budget then counts the masks and the held input. A window whose disc reaches the grid's
+  Nyquist limit on the band is refused.
 - `pnps.exact_windows.ExactWindows` integrates the nonlinear part of a plane exactly over
   each window's hard disc, on the run's own grid, as one precomputed mask per window and
   frequency (`exact_window_spectra` is its one-plane form), with `wrap_share` to check the
@@ -29,6 +37,14 @@ All notable changes to pnps are recorded here. The format follows
 - `pnps.simulate.visit_nonlinear` streams a delay point plane by plane with the field's
   nonlinear part, the field minus the linearly propagated input, and
   `pnps.bridge.Bridge.visit` streams the planes of any input, one at a time.
+- With `Config.exact_windows` the scan file records the collected windows: each
+  `window_def*_apod` is `"hard"` (`_apod_param` 0, `_weighting` `"quadrature"`), so a reader
+  that rebuilds the aperture from these records builds the disc. New `/grid` scalars
+  `exact_windows` (0 or 1) and `window_field` (`"nonlinear"` or `"total"`) say what the
+  windows hold, and the configured rendering is kept as `window_def*_configured_apod`,
+  `_configured_apod_param` and `_configured_weighting`. An exact window that overlaps the
+  far field of an input hole emits a `pnps.exceptions.WindowOverlapWarning`, since it
+  leaves out the transmitted input light a detector there would see.
 
 ### Changed
 
