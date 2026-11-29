@@ -260,8 +260,9 @@ judgement:
 - Small, logical commits with brief, descriptive messages; stage with `git add <paths>`.
   Manage dependencies with `uv add` (after asking), never `pip install`, and commit the
   lockfile a change alters. The version comes from git tags: set no version string.
-- Changes reach `main` as pull requests with green CI, or by a local merge the
-  maintainers ask for. **Few pull requests, few pushes:** CI runs its whole matrix on
+- Changes reach `main` as pull requests with green CI, through the merge queue
+  ([`CONTRIBUTING.md`](CONTRIBUTING.md#merging)), or by a local merge the maintainers
+  ask for. Don't update a branch from `main` only to rerun CI. **Few pull requests, few pushes:** CI runs its whole matrix on
   every push, so keep one piece of work in one pull request and push in batches. Before
   opening an issue or a pull request, follow [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Coding agents:** merge, push, tag or release only when asked; never run a
