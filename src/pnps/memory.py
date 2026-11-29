@@ -62,6 +62,15 @@ class MemoryBudget:
         The host reducer's buffers.
     setup : int
         This package's setup tables (the input former, the spectra, the absorber).
+    exact_masks : int
+        With ``Config.exact_windows``, the windows' exact hard-disc masks, held for
+        the life of the bridge; 0 otherwise.
+    exact_input : int
+        With ``Config.exact_windows``, the input state the run holds for the
+        subtraction of the linear part, a field volume; 0 otherwise.
+    exact_plane : int
+        With ``Config.exact_windows``, each plane's transient linear part and
+        nonlinear part, two field volumes; 0 otherwise.
     """
 
     backend: str
@@ -72,6 +81,9 @@ class MemoryBudget:
     plane_copy: int
     reducer: int
     setup: int
+    exact_masks: int = 0
+    exact_input: int = 0
+    exact_plane: int = 0
 
     @property
     def engine_total(self) -> int:
@@ -91,9 +103,16 @@ class MemoryBudget:
         Returns
         -------
         int
-            The engine, the problem's input copy, the reducer and the setup.
+            The engine, the problem's input copy, the reducer, the setup and the
+            exact windows' masks.
         """
-        return self.engine_total + self.problem_input + self.reducer + self.setup
+        return (
+            self.engine_total
+            + self.problem_input
+            + self.reducer
+            + self.setup
+            + self.exact_masks
+        )
 
     @property
     def peak(self) -> int:
@@ -102,10 +121,15 @@ class MemoryBudget:
         Returns
         -------
         int
-            :attr:`persistent` plus the larger transient: the formed input, or a
-            plane's host copy (they are never alive together).
+            :attr:`persistent` plus the input the exact windows hold, plus the
+            larger transient: the formed input, or a plane's host copy with the
+            exact windows' parts of it (they are never alive together).
         """
-        return self.persistent + max(self.formed_input, self.plane_copy)
+        return (
+            self.persistent
+            + self.exact_input
+            + max(self.formed_input, self.plane_copy + self.exact_plane)
+        )
 
     @property
     def volumes(self) -> float:
@@ -134,8 +158,14 @@ class MemoryBudget:
             ("plane copy (transient)", self.plane_copy),
             ("host reducer", self.reducer),
             ("setup tables", self.setup),
-            ("peak", self.peak),
         ]
+        if self.exact_masks:
+            rows += [
+                ("exact window masks", self.exact_masks),
+                ("held input (exact)", self.exact_input),
+                ("exact plane parts (trans.)", self.exact_plane),
+            ]
+        rows.append(("peak", self.peak))
         lines = [
             f"{name:26s} {size / gib:9.3f} GiB {size / self.field_volume:7.2f} F"
             for name, size in rows
@@ -206,6 +236,9 @@ def memory_budget(
         setup.signal_region,
     )
     host_planes = t.reduction == "host" or setup.cfg.edge_diagnostic
+    exact = setup.cfg.exact_windows
+    omega = tgrid.omega
+    band = int(np.count_nonzero((omega > 0.0) & (np.real(t.tables.k2) > 0.0)))
     return MemoryBudget(
         backend=name,
         field_volume=volume,
@@ -215,6 +248,9 @@ def memory_budget(
         plane_copy=volume if host_planes else 0,
         reducer=_array_bytes(reducer),
         setup=_array_bytes(setup) + _array_bytes(setup.former),
+        exact_masks=8 * band * len(setup.windows) * sgrid.n**2 if exact else 0,
+        exact_input=volume if exact else 0,
+        exact_plane=2 * volume if exact else 0,
     )
 
 

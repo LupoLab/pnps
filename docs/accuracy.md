@@ -86,11 +86,16 @@ tuned; the measured values below are what the tests record (run `pytest -rA
   perturbation series does (ratio 0.25 for a factor 4; gate 0.5). This
   validates the emergent signal amplitude, phase matching and chromatic
   collection with no reference implementation involved.
-- **(iii) Observed order.** $D$ at three halvings in the asymptotic regime
-  must fall at the march's order, $\pm 0.5$: 4 for `rk4ip` (measured 4.00, 4.11)
-  and 5 for `dopri5` (measured 5.30, 5.09). The default march's regime starts a
-  halving later on the tiny grid (at 0.16 µm rather than 0.31 µm).
-- **(iv) Invariants.** Energy never grows; behind compact (raised-cosine)
+- **(iii) Observed order.** $D$ at three halvings from 0.156 µm, read through the
+  default compact windows, must fall at least at the march's order (gate: half an
+  order below): 4 for `rk4ip` (measured 4.12, 4.21) and 5 for `dopri5` (measured
+  5.38, 5.99; a faster fall is a small leading error coefficient). The compact windows
+  collect no linear light, and the linear part of the field changes with the step only
+  at rounding, so $D$ is the error of what the nonlinearity generated
+  (`examples/step_certification.py` separates the parts). From 0.31 µm the first pair
+  is pre-asymptotic on the tiny grid (4.22 and 3.51).
+- **(iv) Invariants.** Energy never grows in a run with the band-edge absorbers;
+  behind compact (raised-cosine)
   collection windows the signal corner is exactly dark at z = 0, in every
   window; and the isolated signal power scales as the cube of the energy (ratio
   8.0 for a doubling, gate 2 %). Beside the ladder, the fused host reduction agrees
@@ -130,8 +135,10 @@ reduction.
 
 Per save, {func}`pnps.simulate.run_delay_point` reports and checks:
 
-- `energy` — the axial flux through the plane; it must never grow (raises on
-  numerical instability);
+- `energy` — the axial flux through the plane. The envelope Kerr response moves it
+  physically, by a part in 1e7 per radian of nonlinear phase, so the run's guard
+  against numerical instability watches what the response conserves instead
+  ({doc}`engine`);
 - `absorb_omega`, `absorb_lap` and `absorb_k` — the instantaneous measured power
   that the band edges' spectral absorber, the group-delay lap budget and the
   transverse-wavevector ramp remove. Evanescent decay removes no flux (an

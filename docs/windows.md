@@ -127,6 +127,41 @@ instrument's collection holes are hard. `"amplitude"` models a hole whose transm
 really is graded; it is the only weighting a profile that is not antisymmetric about
 the hole edge admits, such as `"planck"` (below).
 
+## Exact hard discs for the generated field
+
+Every rendering of a disc on the momentum grid carries a quadrature error that grows
+as the disc spans fewer bins. For the signal there is a way round it. The field in a
+signal window is the nonlinear part of the state, $N$, everything the Kerr polarisation
+generated ({func}`pnps.simulate.visit_nonlinear`); behind compact input holes no linear
+light reaches the window. $N$ is driven by products of focal fields and is confined near
+the focus, far inside the transverse box, so its spectrum is a finite Fourier series in
+$k$ whose coefficients are its real-space samples. Integrals of such a series over a disc
+are exact sums against the disc's analytic transform,
+$\int_{|k - k_c| \le R} e^{-i k\cdot r}\,d^2k = e^{-i k_c\cdot r}\, 2\pi R J_1(R|r|)/|r|$:
+the on-axis spectrum, linear in $N$, always; the collected energy, quadratic, when the
+autocorrelation of $N$ does not wrap round the box, that is when $N$ fills less than half
+of it ({func}`pnps.exact_windows.wrap_share` measures how well that holds).
+
+Both sums are linear in the grid's samples (of $N$, and of $\eta|N|^2$), so each is a
+fixed weight on the momentum grid, one per window and frequency: the disc's indicator
+interpolated by the grid's own (Dirichlet) kernel. {class}`pnps.exact_windows.ExactWindows`
+builds these masks once and applies them to every plane at the cost of a grid sum, like
+any other rendering; {func}`pnps.exact_windows.exact_window_spectra` is its one-plane
+form. Both return the units of the grid's own sums. Unlike the compact renderings the
+masks reach every bin, which is why they are exact only for $N$ and must never be applied
+to the whole state with its input arms.
+
+A scan collects through them with `Config(exact_windows=True)`. Each plane's windowed
+spectra (`i_omega_win`, `i_omega_reimaged`) are then the exact discs' on the band, from
+$N = E - e^{Lz}E(0)$ formed on the host, and every other observable is unchanged. The
+price is the host reduction (`'auto'` resolves to it, and `'solprop'` is refused), the
+input state held for the subtraction, and the masks, `n_windows * n_band * n^2` doubles
+({func}`pnps.memory.memory_budget` counts all three). Against adaptive quadrature of an analytic compact
+field it agrees to $10^{-15}$, and references that sample the momentum plane 4, 8 and 16
+times more finely, by zero-padding $N$ in real space, converge onto it
+(`tests/test_exact_windows.py`; `examples/window_accuracy.py` makes the comparison on any
+run file). It needs the field on the host, with the linearly propagated input subtracted.
+
 ## Choosing the renderings
 
 Two independent choices, described in the sections above, and both defaults:
