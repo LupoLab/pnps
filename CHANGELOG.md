@@ -7,8 +7,11 @@ All notable changes to pnps are recorded here. The format follows
 
 ## Unreleased
 
-The first public release: a forward model of PNPS (TG-FROG and self-diffraction FROG)
-traces in bulk media, with the propagation integrated by solprop.
+## [0.1.0] - 2026-11-29
+
+The first public release, and an experimental one: a forward model of PNPS (TG-FROG and
+self-diffraction FROG) traces in bulk media, with the propagation integrated by solprop.
+The interface may still change between minor releases.
 
 ### Added
 
