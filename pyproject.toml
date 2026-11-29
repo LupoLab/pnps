@@ -31,7 +31,7 @@ dependencies = [
     # The input former and the save-pass reduction are numba kernels.
     "numba>=0.67",
     # The propagation engine. Its compiled backend, solprop-native, comes with it.
-    "solprop>=0.3",
+    "solprop>=0.4",
     # Array annotations are evaluated at import time in every module (AGENTS.md, Types),
     # so the annotation package is a runtime dependency; beartype (the checker) is dev-only.
     "jaxtyping>=0.3.11",
