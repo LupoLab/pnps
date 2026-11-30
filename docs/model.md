@@ -223,7 +223,7 @@ laid out by: the pulses stay inside the protected region, and wrapped light reac
 them only where the lap budget is at full strength) or when
 $C(\tau) \le 10^{-5}$ ({data}`pnps.absorber.WRAP_COUPLING_LIMIT`). Light radiated by
 that polarization is at most $10^{-5}$ of the signal's peak amplitude, so its
-interference moves a trace by at most $2\times10^{-5}$ of the trace's peak, a third of
+interference moves a trace by at most $2\times10^{-5}$ of the trace's peak, inside
 the $3\times10^{-5}$ the production step and windows are chosen for ({doc}`accuracy`).
 The check changes neither the absorber nor the input, so a delay that both rules admit
 gives the same result as before the bound was added. A scan checks all its delays

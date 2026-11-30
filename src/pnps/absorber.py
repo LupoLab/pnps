@@ -48,9 +48,9 @@ logger = logging.getLogger(__name__)
 #: The largest wrap coupling (:func:`wrap_coupling`) a delay point may have beyond
 #: three quarters of ``time_headroom``. Light radiated by a nonlinear polarization of
 #: ``1e-5`` of the input's peak is at most ``1e-5`` of the signal's peak amplitude, so
-#: its interference moves a trace by at most ``2e-5`` of the trace's peak: a third of
-#: the ``3e-5`` of the peak that the production step and windows are chosen for
-#: (:doc:`/accuracy`), left to everything else.
+#: its interference moves a trace by at most ``2e-5`` of the trace's peak, inside the
+#: ``3e-5`` of the peak that the production step and windows are chosen for
+#: (:doc:`/accuracy`).
 WRAP_COUPLING_LIMIT = 1e-5
 
 
