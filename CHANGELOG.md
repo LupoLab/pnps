@@ -7,6 +7,12 @@ All notable changes to pnps are recorded here. The format follows
 
 ## Unreleased
 
+## [0.2.1] - 2026-11-30
+
+A delay check that follows what light wrapping the time window can do, admitting longer
+delay ranges on the same grid, and the separation of the transient grating from the arms'
+own Kerr light. Scans over delays that 0.2.0 admitted give bit-identical results.
+
 ### Added
 
 - `pnps separate RUN.toml` (`pnps.scan.run_separation_scan`, `pnps.separation`)

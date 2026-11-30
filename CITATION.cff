@@ -4,8 +4,8 @@ message: >-
   the published sources of the models and data you use: the manual names them.
 type: software
 title: "pnps: forward model of PNPS pulse-measurement traces in bulk media"
-version: 0.2.0
-date-released: 2026-11-29
+version: 0.2.1
+date-released: 2026-11-30
 authors:
   - family-names: Travers
     given-names: John C.
