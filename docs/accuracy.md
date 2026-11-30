@@ -162,8 +162,10 @@ Per save, {func}`pnps.simulate.run_delay_point` reports and checks:
   (informational; walked-off light legitimately lives there). It costs an
   inverse transform along $\omega$ per plane, so it is computed only with
   `Config.edge_diagnostic=True` and is NaN otherwise;
-- delays are validated against the protected `time_headroom` (raises), and a
-  batch of delays is refused (one delay point at a time).
+- delays are validated before a point and a scan run (raises): within 75% of
+  `time_headroom`, or where light that wraps the time window can drive at most 1e-5 of
+  the input's peak nonlinear polarization ({func}`pnps.absorber.wrap_coupling`; see
+  {doc}`model`); and a batch of delays is refused (one delay point at a time).
 
 The invariance battery in `examples/calibrate_production.py` varies
 `gamma_max` and `trange` to demonstrate the absorber and window are not

@@ -219,8 +219,12 @@ built and inspected on any machine.
   beam = load_simulated_scan("run_collected.h5", "Iω_beam")  # the last plane
   share = lap_loss_share(beam.lap_lost, beam.trace, beam.omega, (143e-9, 160e-9))
   ```
-- `time_headroom`: protected half-width around $t=0$; delays are limited
-  to 75% of it.
+- `time_headroom`: protected half-width around $t=0$. Delays within 75% of it are
+  always admitted; a longer delay is admitted when light that wraps the window cannot
+  act at it, which {func}`pnps.absorber.wrap_coupling` bounds ({doc}`model`, "Which
+  delays the window holds"). On the production window that is 96 fs for the 1 fs
+  pulse, and a pulse with a long wing needs more headroom: each femtosecond of it
+  admits about 2 fs more delay.
 - `h_target`: the largest step of the replayed schedule; certify it with
   `examples/calibrate_production.py` / {mod}`pnps.calibrate` on your exact
   configuration ({doc}`accuracy`).

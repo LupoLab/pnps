@@ -154,10 +154,11 @@ class Config:
         The ramp's width as a fraction of the largest wavenumber, in (0, 1).
     time_headroom : float
         Protected half-width around t = 0 holding the pulse and the delay
-        scan, in s. Delays are limited to 75% of it, and frequencies whose
-        group-delay walk-off over the slab exceeds the lap budget
-        (window length minus twice this) are absorbed (see
-        :func:`pnps.absorber.spectral_absorber`).
+        scan, in s. Frequencies whose group-delay walk-off over the slab
+        exceeds the lap budget (window length minus twice this) are absorbed
+        (see :func:`pnps.absorber.spectral_absorber`). Delays within 75% of it
+        are always admitted; a longer one is admitted when light that wraps the
+        window cannot act at it (:func:`pnps.absorber.wrap_coupling`).
     absorption : bool
         Keep the material loss of optmat's index, its imaginary part (off by
         default: the slab is lossless, with optmat's real index unchanged). Silica

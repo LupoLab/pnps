@@ -10,13 +10,16 @@ solprop applies it as its absorber's spectral rate (:mod:`pnps.bridge`), and the
 reference model (:mod:`pnps.reference`) applies the same table. The lap budget's share,
 ``gamma_lap``, is kept apart, so that what it removes is reported apart from the band
 edges (:func:`lap_free_band`, :func:`required_trange`, :func:`lap_loss_share`).
+:func:`wrap_coupling` reads the same table to bound what light that wraps the window
+can do at a delay point (:func:`pnps.simulate.run_delay_point` refuses a delay where it
+could do too much).
 """
 
 import logging
 from typing import NamedTuple
 
 import numpy as np
-from jaxtyping import Bool, Float
+from jaxtyping import Bool, Complex, Float
 from scipy.constants import c
 from solprop.spatial_absorber import safety_ramp_strength
 
@@ -25,6 +28,7 @@ from pnps.grids import SpaceGrid, TimeGrid
 from pnps.materials import beta1_ref, silica_index
 
 __all__ = [
+    "WRAP_COUPLING_LIMIT",
     "SpectralRates",
     "band_edges",
     "group_walkoff",
@@ -35,9 +39,19 @@ __all__ = [
     "spectral_absorber",
     "transverse_rate",
     "transverse_strength",
+    "wrap_attenuation",
+    "wrap_coupling",
 ]
 
 logger = logging.getLogger(__name__)
+
+#: The largest wrap coupling (:func:`wrap_coupling`) a delay point may have beyond
+#: three quarters of ``time_headroom``. Light radiated by a nonlinear polarization of
+#: ``1e-5`` of the input's peak is at most ``1e-5`` of the signal's peak amplitude, so
+#: its interference moves a trace by at most ``2e-5`` of the trace's peak, inside the
+#: ``3e-5`` of the peak that the production step and windows are chosen for
+#: (:doc:`/accuracy`).
+WRAP_COUPLING_LIMIT = 1e-5
 
 
 class SpectralRates(NamedTuple):
@@ -281,6 +295,126 @@ def required_trange(
     walkoff = _walkoff_at(limits, tgrid.lam0, thickness)
     inside = group_walkoff(tgrid, thickness)[_in_band(tgrid)]
     return 3 * time_headroom + float(max(np.max(walkoff), np.max(inside)))
+
+
+def wrap_attenuation(
+    tgrid: TimeGrid,
+    thickness: float,
+    gamma_omega: Float[np.ndarray, " n_omega"],
+    walk: Float[np.ndarray, "*shape"],
+) -> Float[np.ndarray, "*shape"]:
+    """Return the least attenuation of any light by the time it has walked a distance.
+
+    Light of a bin with walk-off ``w`` over the slab moves ``w / thickness`` per metre
+    relative to the co-moving frame (:func:`group_walkoff`), so to walk ``x`` it must
+    cross ``x thickness / w`` of slab. Over that it loses ``gamma x thickness / w``
+    amplitude e-folds to the spectral absorber, with ``gamma`` the whole rate (the
+    band edges and the lap budget). Only a bin with ``w >= x`` walks ``x`` inside the
+    slab, so the least attenuation of light that has walked ``x`` is the smallest of
+    that over those bins: infinite when none walks so far, zero for ``x <= 0`` (no
+    walk at all). It is non-decreasing in ``x``.
+
+    Parameters
+    ----------
+    tgrid : TimeGrid
+        The temporal grid.
+    thickness : float
+        The slab's thickness, m.
+    gamma_omega : numpy.ndarray
+        The spectral absorber's amplitude rate, 1/m, ``(nt,)``
+        (:attr:`SpectralRates.gamma_omega`).
+    walk : numpy.ndarray
+        The walked distances, s, any shape.
+
+    Returns
+    -------
+    numpy.ndarray
+        The attenuation in amplitude e-folds (nepers), the shape of ``walk``.
+    """
+    walkoff = group_walkoff(tgrid, thickness)
+    # The bins outside the active band read zero and hold nothing.
+    moving = walkoff > 0.0
+    order = np.argsort(walkoff[moving])[::-1]
+    walks = walkoff[moving][order]  # descending
+    # The smallest gamma / w over the bins that walk at least as far as each one.
+    least = np.minimum.accumulate((gamma_omega[moving] / walkoff[moving])[order])
+    walk = np.asarray(walk, dtype=float)
+    reaching = np.searchsorted(-walks, -walk, side="right")
+    rate = np.where(reaching > 0, least[np.maximum(reaching - 1, 0)], np.inf)
+    with np.errstate(invalid="ignore"):
+        return np.where(walk > 0.0, walk * thickness * rate, 0.0)
+
+
+def wrap_coupling(
+    tgrid: TimeGrid,
+    thickness: float,
+    gamma_omega: Float[np.ndarray, " n_omega"],
+    e_omega: Complex[np.ndarray, " n_omega"],
+    tau: float,
+) -> float:
+    """Bound the nonlinear polarization wrapped light can drive at a delay point.
+
+    A delay point holds two pulse positions, the delay-free arms and the delayed one,
+    ``|tau|`` apart on the periodic window of length ``T``. Light leaving one pulse at
+    time ``t_s`` (relative to that pulse) reaches time ``t_t`` of the other through
+    the wrap once it has walked ``T - |tau| -+ (t_t - t_s)``, depending on which way
+    it walks; the shorter way is ``x = T - |tau| - |t_t - t_s|``, and by then it has
+    lost at least :func:`wrap_attenuation` ``A(x)``. On an infinite line it would
+    never meet that pulse. Where it lands, it drives a Kerr polarization of at most
+    its field times the intensity there, so in units of the input's peak polarization
+    the coupling is
+
+    ``C = max over t_s, t_t of sqrt(P(t_s)) P(t_t) exp(-A(x))``,
+
+    with ``P`` the input's temporal power profile over its peak. Its field and its
+    intensity both count: a pulse's own wings carry light, and its wings and core
+    both drive. The profile is that of the 1-D input spectrum every arm carries
+    (the pulse, its chirp, or an injected field); the chromatic holes, real
+    filters per transverse sample, are not part of it. Light generated in the slab
+    is covered too: it is born where the pulses are, at most as strong as they, and
+    loses the same e-folds as it walks. The bound is the same for every layout and
+    window, and makes no use of which arms a signal needs.
+
+    Parameters
+    ----------
+    tgrid : TimeGrid
+        The temporal grid.
+    thickness : float
+        The slab's thickness, m.
+    gamma_omega : numpy.ndarray
+        The spectral absorber's amplitude rate, 1/m, ``(nt,)``.
+    e_omega : numpy.ndarray
+        The 1-D input spectrum, ``(nt,)``, in this package's storage convention
+        (:attr:`pnps.setup.Setup.e_omega_input`): its inverse DFT is the field on
+        the centred time axis.
+    tau : float
+        The delay, s.
+
+    Returns
+    -------
+    float
+        The coupling ``C``, in [0, 1]; 1 when the pulses meet through the wrap
+        without walking at all.
+    """
+    power = np.abs(np.fft.ifft(e_omega)) ** 2
+    power /= np.max(power)
+    field = np.sqrt(power)
+    nt = tgrid.nt
+    # The strongest source-field x target-intensity product at each separation k
+    # samples, either way round. The profile is taken on the centred axis, not
+    # periodically: the pulse is centred, and the separations within it are short.
+    strongest = np.array(
+        [
+            max(
+                float(np.max(field[: nt - k] * power[k:])),
+                float(np.max(field[k:] * power[: nt - k])),
+            )
+            for k in range(nt)
+        ]
+    )
+    walk = nt * tgrid.delta_t - abs(tau) - np.arange(nt) * tgrid.delta_t
+    attenuation = wrap_attenuation(tgrid, thickness, gamma_omega, walk)
+    return float(np.max(strongest * np.exp(-attenuation)))
 
 
 def lap_free_band(

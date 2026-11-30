@@ -28,8 +28,11 @@ from pnps.exceptions import ConfigError, ScanError
 from pnps.io_h5 import create_scan_file, point_done, scan_grid_metadata, write_point
 from pnps.pulse import energy_prefactor
 from pnps.separation import FIELD_PART, PARTS, Separation, part_trace_names
-from pnps.setup import Config, build_setup
-from pnps.simulate import run_delay_point
+from pnps.setup import Config, Setup, build_setup
+from pnps.simulate import (
+    _check_delay,  # pyright: ignore[reportPrivateUsage] - the one delay guard
+    run_delay_point,
+)
 
 __all__ = ["run_scan", "run_separation_scan"]
 
@@ -99,6 +102,7 @@ def run_scan(  # noqa: PLR0913, PLR0917 - the scan, its file and the engine over
             f"{path} holds a separated field part ({_field_part(path)}), not a scan"
         )
     setup = build_setup(cfg)
+    _check_delays(setup, taus, chosen)
     with build_bridge(setup, zsave, h_target, backend=backend) as bridge:
         create_scan_file(
             path,
@@ -205,6 +209,7 @@ def run_separation_scan(  # noqa: PLR0913, PLR0917 - run_scan's arguments
             "separation a scan name of its own"
         )
     setup = build_setup(cfg)
+    _check_delays(setup, taus, chosen)
     with build_bridge(
         setup, zsave, h_target, backend=backend, reduction="host"
     ) as bridge:
@@ -315,3 +320,23 @@ def _write_parts(
             for j in range(win.shape[1]):
                 f[names[2 * j]][index] = win[:, j]  # type: ignore[index]
                 f[names[2 * j + 1]][index] = axis[:, j]  # type: ignore[index]
+
+
+def _check_delays(
+    setup: Setup,
+    taus: Float[np.ndarray, " n_delays"],
+    chosen: Int[np.ndarray, " n_chosen"],
+) -> None:
+    """Refuse a scan any of whose chosen delays the delay point would refuse.
+
+    The same guard as each point's (:func:`pnps.simulate.run_delay_point`), run before
+    the backend is built, so that a refused delay stops the scan before its first
+    point rather than at it.
+
+    Raises
+    ------
+    ConfigError
+        If light that wraps the time window could act at one of the delays.
+    """
+    for i in chosen:
+        _check_delay(setup, float(taus[i]))

@@ -274,7 +274,8 @@ class Separation:
         DelayError
             If ``tau`` is not a scalar.
         ConfigError
-            If the delay exceeds the protected time headroom.
+            If light that wraps the time window could act at the delay
+            (:func:`pnps.absorber.wrap_coupling`).
         """
         bridge = self.bridge
         setup = bridge.setup
