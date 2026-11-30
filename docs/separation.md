@@ -65,10 +65,17 @@ delay, while the remainder keeps 0.2 to 0.4 of its own.
 
 **Memory.** The host holds, per save plane, the gate part, the running combination
 and the linear propagator: three field volumes. On the 768 x 768 x 600 production
-grid one volume is 5.7 GB, so three planes take 51 GB. A few volumes of working space
-come on top, and the exact windows' masks take another 11 GB on the production band.
-Plan on about 100 GB of host memory per process. The device holds one run, the same
+grid one volume is 5.7 GB, so three planes take 51 GB. The exact windows' masks take
+15 GB for six windows on the production band, and a few volumes of working space come
+on top. Measured at the production shape with three planes and six windows, the
+process peaked at 111 GB, so ask for about 160 GB. The device holds one run, the same
 memory as a scan.
+
+**Cost.** Per delay, four propagations, plus the host's work on the whole input's
+planes: three exact reductions and one host reduction per plane. On 16 cores of an
+EPYC 7513 that work took 28 to 33 s per plane, against 0.5 to 0.7 s per plane for
+summing a subset's field in. Once per process come the three gate runs, the linear
+propagators (130 s for three planes) and the masks (20 s).
 
 ## Running a separation
 
