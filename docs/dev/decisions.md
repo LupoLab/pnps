@@ -76,3 +76,23 @@ so they carry the same energy; the signal is `E² G*`, so an imbalance would not
 A collection window is a hole in the output mask plane, so its momentum-space extent
 scales with frequency (chromatic vignetting). Smooth-edged windows are edge profiles of
 {class}`pnps.extraction.WindowSpec`, not separate window types.
+
+## The delay check
+
+A delay is admitted within 75% of `time_headroom`, or beyond it when light that wraps the
+periodic time window can drive at most 1e-5 of the input's peak nonlinear polarization
+at the other pulse ({func}`pnps.absorber.wrap_coupling`; {doc}`../model`, "Which delays
+the window holds"). The absorber is not changed by the check, so one frequency-dependent
+loss serves a whole scan and the delays admitted before give the same bits.
+
+- The bound is generic: it uses no property of the layout or of the windows. A bound that
+  followed the transient grating (the wrapped gate light needs both gates to make
+  signal, so it enters at second order) admits more, but holds only for that signal,
+  and the large collection windows gather the arms' own Kerr light as well. It was
+  considered and not taken.
+- The 75% rule is kept beside it, so every delay admitted before stays admitted: on a
+  thin slab the lap budget cannot reach 1e-5 at the old limit (1.9e-5 on the 5 µm test
+  configuration), and scans over those delays have been run on the released versions.
+- The pulse enters through the 1-D input spectrum every arm carries, its chirp
+  included; the holes' spectral edges add a pedestal at every delay, which a delay
+  check cannot guard.

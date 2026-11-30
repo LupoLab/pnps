@@ -22,7 +22,7 @@ from collections.abc import Callable
 import numpy as np
 from jaxtyping import Complex, Float
 
-from pnps.absorber import lap_lost
+from pnps.absorber import WRAP_COUPLING_LIMIT, lap_lost, wrap_coupling
 from pnps.bridge import Bridge, bridge_tables, build_bridge
 from pnps.exceptions import ConfigError, DelayError
 from pnps.form_input import (
@@ -100,12 +100,20 @@ def delayed_input(
 
 
 def _check_delay(setup: Setup, tau: float | Float[np.ndarray, "*shape"]) -> None:
-    """Refuse a non-scalar delay, or one outside the protected headroom.
+    """Refuse a non-scalar delay, or one where light that wraps the window could act.
+
+    A delay is admitted when ``|tau| <= 0.75 * time_headroom`` (the rule the absorber
+    was laid out by: the pulses then sit inside the protected region, and light can
+    reach them through the wrap only where the lap budget is at full strength), or
+    when the wrap coupling of :func:`pnps.absorber.wrap_coupling` is at most
+    :data:`pnps.absorber.WRAP_COUPLING_LIMIT`. The check reads the configuration's
+    absorber and input; it changes neither.
 
     Parameters
     ----------
     setup : Setup
-        The configuration; its ``cfg.time_headroom`` bounds the delay.
+        The configuration: its window, absorber, slab and input spectrum bound the
+        delay.
     tau : float or numpy.ndarray
         The delay in s, as the caller gave it: anything but a scalar is refused.
 
@@ -114,7 +122,8 @@ def _check_delay(setup: Setup, tau: float | Float[np.ndarray, "*shape"]) -> None
     DelayError
         If ``tau`` is not a scalar.
     ConfigError
-        If ``|tau|`` exceeds 75 % of the protected time headroom.
+        If ``|tau|`` exceeds 75 % of the protected time headroom and the wrap
+        coupling exceeds its limit.
     """
     if np.ndim(tau) != 0:
         raise DelayError(
@@ -122,25 +131,40 @@ def _check_delay(setup: Setup, tau: float | Float[np.ndarray, "*shape"]) -> None
             "(it refuses spatial lockstep batches), so scan delays in a loop "
             "over one bridge (pnps.scan.run_scan does)"
         )
-    if abs(float(tau)) > 0.75 * setup.cfg.time_headroom:
+    delay = abs(float(tau))
+    headroom = setup.cfg.time_headroom
+    if delay <= 0.75 * headroom:
+        return
+    coupling = wrap_coupling(
+        setup.tgrid,
+        setup.cfg.thickness,
+        setup.gamma_omega,
+        setup.e_omega_input,
+        delay,
+    )
+    if coupling > WRAP_COUPLING_LIMIT:
         raise ConfigError(
-            f"|tau| = {abs(float(tau)):.3g} s exceeds 75% of time_headroom "
-            f"({setup.cfg.time_headroom:.3g} s): the delayed pulse leaves the "
-            "protected region the group-delay absorber was built around. "
-            "Increase Config.time_headroom (and trange if needed)."
+            f"|tau| = {delay:.3g} s exceeds 75% of time_headroom ({headroom:.3g} s), "
+            f"and light that wraps the {setup.tgrid.nt * setup.tgrid.delta_t:.3g} s "
+            f"window could drive {coupling:.2g} of the input's peak nonlinear "
+            f"polarization at the other pulse (limit {WRAP_COUPLING_LIMIT:.0e}; "
+            "pnps.absorber.wrap_coupling). Increase Config.time_headroom, so that the "
+            "lap budget absorbs the wrapping light sooner (and trange to keep the "
+            "band), or shorten the delay range."
         )
 
 
 def run_delay_point(bridge: Bridge, tau: float) -> dict[str, Float[np.ndarray, "*_"]]:
     """Simulate one delay point on a built bridge and extract all observables.
 
-    Correctness guards: the delay must fit inside the protected region the
-    group-delay absorber was built around (``|tau| <= 0.75 * time_headroom``,
-    leaving the rest for the pulse support), and the total field energy must
-    never grow (the propagation is lossy-or-conservative by construction, so
-    growth means numerical trouble). Per-save diagnostics report what the
-    absorbers remove and how much field power sits in the group-delay-absorbed
-    band.
+    Correctness guards: light that wraps the periodic time window must not reach
+    the other pulse strongly enough to act there (the delay lies within 75 % of
+    ``time_headroom``, or its wrap coupling is within
+    :data:`pnps.absorber.WRAP_COUPLING_LIMIT`; :func:`pnps.absorber.wrap_coupling`),
+    and the total field energy must never grow (the propagation is
+    lossy-or-conservative by construction, so growth means numerical trouble).
+    Per-save diagnostics report what the absorbers remove and how much field power
+    sits in the group-delay-absorbed band.
 
     Parameters
     ----------
@@ -167,7 +191,8 @@ def run_delay_point(bridge: Bridge, tau: float) -> dict[str, Float[np.ndarray, "
     DelayError
         If ``tau`` is not a scalar.
     ConfigError
-        If the delay exceeds the protected time headroom.
+        If light that wraps the time window could act at the delay
+        (:func:`pnps.absorber.wrap_coupling`).
     EngineError
         If the field energy grows during propagation.
     """
@@ -236,8 +261,8 @@ def simulate_delay_point(
     DelayError
         If ``tau`` is not a scalar.
     ConfigError
-        If a delay exceeds the protected time headroom, or the save positions
-        are invalid.
+        If light that wraps the time window could act at the delay
+        (:func:`pnps.absorber.wrap_coupling`), or the save positions are invalid.
     EngineError
         If the field energy grows during propagation.
     """
@@ -275,7 +300,8 @@ def visit_nonlinear(bridge: Bridge, tau: float, visitor: NonlinearVisitor) -> No
     Raises
     ------
     ConfigError
-        If the delay exceeds the protected time headroom.
+        If light that wraps the time window could act at the delay
+        (:func:`pnps.absorber.wrap_coupling`).
     DelayError
         If ``tau`` is not a scalar.
     EngineError
