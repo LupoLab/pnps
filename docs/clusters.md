@@ -53,6 +53,7 @@ pnps budget run.toml                 # the memory a run will need, before launch
 pnps scan run.toml                   # the whole scan, resuming points already written
 pnps scan run.toml --shard 2/8       # delay indices 2, 10, 18, ... into a shard file
 pnps merge run.toml --shards 8       # the shard files folded into one collected file
+pnps separate tg.toml --shard 2/8    # the transient-grating separation ({doc}`separation`)
 ```
 
 `python -m pnps` is the same command. `--backend` overrides the run file's solprop

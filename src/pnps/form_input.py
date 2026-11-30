@@ -25,6 +25,7 @@ exactly the C-order flattening of this package's ``[iy, ix]`` axes, so the state
 ``(n, n, nt)`` reshapes without a copy to solprop's ``(n * n, 1, nt)``.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal, no_type_check
 
@@ -485,6 +486,8 @@ def form_input(
     former: InputFormer,
     tau: float,
     out: Complex[np.ndarray, "n_y n_x n_omega"] | None = None,
+    *,
+    arms: Collection[str] | None = None,
 ) -> Complex[np.ndarray, "n_y n_x n_omega"]:
     """Form the input state of one delay point.
 
@@ -501,6 +504,10 @@ def form_input(
     out : numpy.ndarray or None
         A C-contiguous complex128 ``(n, n, nt)`` array to write into, or None to
         allocate one.
+    arms : collection of str or None, optional
+        Form only these beamlets (names from :data:`ARMS`), each exactly as it is in
+        the whole input, for a separation over the arms (:mod:`pnps.separation`);
+        None forms every arm of the layout.
 
     Returns
     -------
@@ -510,9 +517,38 @@ def form_input(
     Raises
     ------
     InstrumentError
-        If ``out`` has the wrong shape, type or layout.
+        If ``out`` has the wrong shape, type or layout, or ``arms`` is empty or names
+        an unknown arm or one the layout does not have.
+
+    Examples
+    --------
+    >>> from pnps.form_input import ARMS
+    >>> sorted(ARMS)
+    ['gate1', 'gate2', 'test']
     """
-    return _form(former, tau, np.ones(3), out)
+    return _form(former, tau, _arm_weights(former, arms), out)
+
+
+def _arm_weights(
+    former: InputFormer, arms: Collection[str] | None
+) -> Float[np.ndarray, " n_arms"]:
+    """Return the former's weights selecting ``arms``, all ones for None.
+
+    Raises
+    ------
+    InstrumentError
+        If ``arms`` is empty, names an unknown arm, or one the layout lacks.
+    """
+    if arms is None:
+        return np.ones(len(ARMS))
+    chosen = set(arms)
+    if not chosen:
+        raise InstrumentError("arms is empty: name at least one of the beamlets")
+    if unknown := chosen - set(ARMS):
+        raise InstrumentError(f"arms must be among {ARMS}, got {sorted(unknown)}")
+    if absent := [a for a in ARMS if a in chosen and not former.weights[ARMS.index(a)]]:
+        raise InstrumentError(f"this beam layout has no {absent[0]!r} arm")
+    return np.array([1.0 if name in chosen else 0.0 for name in ARMS])
 
 
 def form_arm(
@@ -548,10 +584,7 @@ def form_arm(
     """
     if arm not in ARMS:
         raise InstrumentError(f"arm must be one of {ARMS}, got {arm!r}")
-    if former.weights[ARMS.index(arm)] == 0.0:
-        raise InstrumentError(f"this beam layout has no {arm!r} arm")
-    weights = np.array([1.0 if name == arm else 0.0 for name in ARMS])
-    return _form(former, 0.0, weights, out)
+    return _form(former, 0.0, _arm_weights(former, (arm,)), out)
 
 
 def beamlet_diagnostics(

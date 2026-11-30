@@ -13,6 +13,7 @@ task; the module pages below give every signature.
 | Reuse one solprop engine across delays | {func}`pnps.bridge.build_bridge`, {func}`pnps.simulate.run_delay_point` |
 | Certify the step size | {mod}`pnps.calibrate`, {func}`pnps.calibrate.richardson_table` |
 | Separate what the nonlinearity generated | {func}`pnps.simulate.visit_nonlinear` |
+| Separate the transient grating from the arms' own Kerr light | {class}`pnps.separation.Separation`, {func}`pnps.scan.run_separation_scan` |
 | Integrate a window's exact hard disc | {func}`pnps.exact_windows.exact_window_spectra` |
 | Build the exact hard-disc masks once, for many planes | {class}`pnps.exact_windows.ExactWindows` |
 | Bound the nonlinear phase of a configuration | {func}`pnps.bridge.peak_kerr_rate` |
