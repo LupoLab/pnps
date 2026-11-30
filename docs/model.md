@@ -195,6 +195,64 @@ the bins' decay to 1e-9, six and eleven planes agree to 3.4e-4, and the kept and
 energy together match what a window four times as long keeps, over the same
 frequency cells, to 3e-4 of the two grids' own sampling difference.
 
+**Which delays the window holds.** A delay point has only two pulse positions on the
+periodic window of length $T$: the delay-free arms and the delayed one, $|\tau|$ apart.
+Light leaving one at time $t_s$ (relative to it) reaches time $t_t$ of the other
+through the wrap once it has walked $x = T - |\tau| - |t_t - t_s|$, the shorter of the
+two ways round; on an infinite line it would never meet that pulse. A bin of
+walk-off $w$ over the slab of thickness $L$ (with $w \ge x$, or it never walks so far)
+must cross $xL/w$ of slab to do so, losing $\gamma_\omega xL/w$ amplitude e-folds to the
+whole spectral absorber. The least over those bins,
+{func}`pnps.absorber.wrap_attenuation` $A(x)$, is what any light that has walked $x$,
+input or generated, has lost at least. Where it lands it drives a Kerr polarization of
+at most its field times the intensity there, so
+
+$$
+C(\tau) = \max_{t_s,\,t_t} \sqrt{P(t_s)}\,P(t_t)\,e^{-A(x)}
+$$
+
+({func}`pnps.absorber.wrap_coupling`), with $P$ the input's temporal power over its
+peak, bounds the nonlinear polarization that wrapped light can drive, in units of the
+input's peak. A pulse's wings count in proportion to their field and intensity, so a
+chirp or an injected field enters as it is, with no support to choose. The bound uses
+no property of a layout or a window: it holds for the self-diffraction layout, and for
+large collection windows that gather light other than the signal.
+
+A delay is admitted when $|\tau| \le 0.75\,$`time_headroom` (the rule the absorber is
+laid out by: the pulses stay inside the protected region, and wrapped light reaches
+them only where the lap budget is at full strength) or when
+$C(\tau) \le 10^{-5}$ ({data}`pnps.absorber.WRAP_COUPLING_LIMIT`). Light radiated by
+that polarization is at most $10^{-5}$ of the signal's peak amplitude, so its
+interference moves a trace by at most $2\times10^{-5}$ of the trace's peak, inside
+the $3\times10^{-5}$ the production step and windows are chosen for ({doc}`accuracy`).
+The check changes neither the absorber nor the input, so a delay that both rules admit
+gives the same result as before the bound was added. A scan checks all its delays
+before its first point.
+
+On the production window (`trange` 250 fs, 600 points, 260.18 fs; `time_headroom`
+55 fs; 40 µm), the bound admits the 1 fs pulse to $|\tau| \le 96$ fs (2.6e-7 at
+80 fs), the same pulse with a group-delay dispersion of ±2 fs² to 81.75 fs (5.5e-6 at
+80 fs) and with a third-order dispersion of 2 fs³ to 62 fs. That chirp leaves a wing
+of extreme-UV light up to 35 fs behind the pulse, which walks late and reaches the
+other pulse after about 150 fs, where the lap budget only begins; a `time_headroom` of
+65 fs admits it to 81.5 fs (5.6e-6 at 80 fs), leaving 153.8–600 nm untouched by the
+lap budget instead of 151.2–600 nm. The longest admitted delay grows by about 2 fs
+for each femtosecond of headroom, because the walk-off at which the lap budget starts,
+$T - 2\,$`time_headroom`, moves while the wrap stays where the delay puts it; a longer
+`trange` alone moves both and does not help.
+
+$P$ is that of the 1-D input spectrum every arm carries. The chromatic holes are not
+part of it. Their sharp spectral edges, per transverse sample, give the formed input
+a pedestal of about 1e-6 of its peak power that fills the window at every delay, zero
+included. Read through the formed input, the bound is 1e-3 at zero delay already
+(measured on the production instrument at 192²), so it would measure the holes and not
+the delay. The pedestal is also present at every delay the old rule admitted. It was
+checked directly: with exact windows at 384² on an NVIDIA A40, collected spectra over
+151–600 nm at −60 to +80 fs on the production window agree with those on a 520 fs
+window (1200 points) to 1.2e-8 of the zero-delay peak in the 0.5 mm window, for the
+1 fs pulse and for its three chirps. In the 2.5 mm window they agree to 5.9e-6, the
+same as at the delays the old rule admits.
+
 **Band-limited input, once.** The pulse's spectral tails are rolled off
 with a $C^\infty$ Planck taper over the band-edge regions at *setup* — a
 property of the source definition, not an in-loop filter — so the hard grid
